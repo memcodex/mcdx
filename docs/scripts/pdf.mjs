@@ -67,6 +67,31 @@ function fogli(pagina) {
     .map((l) => `<link rel="stylesheet" href="..${l.getAttribute('href')}">`).join('\n');
 }
 
+// sviluppatore e licenze: in copertina (retro) della guida e in fondo al cheat sheet
+const COLOPHON = {
+  en: { titolo: 'About this document', righe: [
+    ['Developer', 'Memcodex di Matteo Mantovani · <a href="mailto:data@memcodex.it">data@memcodex.it</a> · <a href="https://memcodex.it">memcodex.it</a>'],
+    ['Project', '<a href="https://mcdx.dev">mcdx.dev</a> · <a href="https://docs.mcdx.dev">docs.mcdx.dev</a> · <a href="https://github.com/memcodex/mcdx">github.com/memcodex/mcdx</a>'],
+    ['Software licence', 'MIT. The WordPress plugins in <code>plugins/</code> are GPL-2.0-or-later (MCDX Authelia: MIT). Questrial font: SIL Open Font License 1.1.'],
+    ['Documentation licence', 'MIT, like the repository it belongs to: you may copy, change and redistribute it, keeping the copyright notice.'],
+    ['Copyright', '© ANNO Memcodex di Matteo Mantovani'],
+    ['Trademarks', 'WordPress, WooCommerce, Cloudflare, Authelia and the other names mentioned belong to their owners and are cited only to describe compatibility.'],
+  ] },
+  it: { titolo: 'Informazioni su questo documento', righe: [
+    ['Sviluppatore', 'Memcodex di Matteo Mantovani · <a href="mailto:data@memcodex.it">data@memcodex.it</a> · <a href="https://memcodex.it">memcodex.it</a>'],
+    ['Progetto', '<a href="https://mcdx.dev">mcdx.dev</a> · <a href="https://docs.mcdx.dev">docs.mcdx.dev</a> · <a href="https://github.com/memcodex/mcdx">github.com/memcodex/mcdx</a>'],
+    ['Licenza del software', 'MIT. I plugin WordPress in <code>plugins/</code> sono GPL-2.0-or-later (MCDX Authelia: MIT). Font Questrial: SIL Open Font License 1.1.'],
+    ['Licenza della documentazione', 'MIT, come il repository di cui fa parte: si può copiare, modificare e ridistribuire mantenendo la nota di copyright.'],
+    ['Copyright', '© ANNO Memcodex di Matteo Mantovani'],
+    ['Marchi', 'WordPress, WooCommerce, Cloudflare, Authelia e gli altri nomi citati appartengono ai rispettivi proprietari e sono citati solo per descrivere la compatibilità.'],
+  ] },
+};
+function colophon(lang, breve) {
+  const c = COLOPHON[lang] || COLOPHON.en, anno = new Date().getFullYear();
+  const righe = (breve ? c.righe.slice(0, 5) : c.righe).map(([k, v]) => `<tr><th>${k}</th><td>${v.replace('ANNO', anno)}</td></tr>`).join('');
+  return `<div class="colophon${breve ? ' breve' : ''}"><h2>${c.titolo}</h2><table>${righe}</table></div>`;
+}
+
 const STILE = `
 @font-face { font-family: 'Questrial'; src: url('../fonts/questrial.woff2') format('woff2'); }
 @page { size: A4; margin: 18mm 16mm 20mm; }
@@ -82,7 +107,11 @@ body { font-family: 'Questrial', system-ui, sans-serif; color: #141414; font-siz
 .sl-markdown-content table { display: table !important; width: 100% !important; font-size: 9pt; page-break-inside: auto; }
 .sl-markdown-content td code { white-space: nowrap; } tr { page-break-inside: avoid; }
 pre, .expressive-code { page-break-inside: avoid; white-space: pre-wrap; }
-.solo .pagina { page-break-before: avoid; } .solo { font-size: 9pt; } .solo .sl-markdown-content table { font-size: 8pt; } .solo .sl-markdown-content td, .solo .sl-markdown-content th { padding: 1.2mm 2mm; }
+.solo .pagina { page-break-before: avoid; } .colophon { page-break-after: always; padding-top: 150mm; font-size: 9pt; } .colophon h2 { font-size: 13pt; font-weight: 400; }
+.colophon table { width: 100%; border-collapse: collapse; } .colophon th { text-align: left; width: 38mm; vertical-align: top; padding: 1.5mm 3mm 1.5mm 0; font-weight: 600; }
+.colophon td { padding: 1.5mm 0; } .colophon a { color: #141414; }
+.colophon.breve { page-break-after: auto; page-break-inside: avoid; break-inside: avoid; padding-top: 8mm; border-top: 1px solid #141414; margin-top: 8mm; font-size: 8pt; }
+.solo { font-size: 9pt; } .solo .sl-markdown-content table { font-size: 8pt; } .solo .sl-markdown-content td, .solo .sl-markdown-content th { padding: 1.2mm 2mm; }
 .solo .sl-markdown-content td code { white-space: normal; font-size: 7.5pt; } .solo .sl-markdown-content h2 { font-size: 13pt; margin-top: 5mm; }
 `;
 
@@ -100,9 +129,9 @@ function documento({ lang, titolo, sottotitolo, voci, solo, fogliCss }) {
     corpo += `<section class="pagina" id="${id}"><h1>${t}</h1><div class="sl-markdown-content">${html}</div></section>`;
   }
   const testa = solo ? `<p style="color:#555">${sottotitolo}</p>`
-    : `<div class="copertina"><h1>${titolo}</h1><p>${sottotitolo}</p></div><div class="indice"><h2>${lang === 'it' ? 'Indice' : 'Contents'}</h2>${indice}</ol></div>`;
+    : `<div class="copertina"><h1>${titolo}</h1><p>${sottotitolo}</p><p style="font-size:10pt">Memcodex di Matteo Mantovani · mcdx.dev</p></div>${colophon(lang)}<div class="indice"><h2>${lang === 'it' ? 'Indice' : 'Contents'}</h2>${indice}</ol></div>`;
   return `<!doctype html><html lang="${lang}" data-theme="light"><head><meta charset="utf-8"><title>${titolo}</title>
-${fogliCss}<style>${STILE}</style></head><body class="${solo ? 'solo' : ''}"><main>${testa}${corpo}</main></body></html>`;
+${fogliCss}<style>${STILE}</style></head><body class="${solo ? 'solo' : ''}"><main>${testa}${corpo}${solo ? colophon(lang, true) : ''}</main></body></html>`;
 }
 
 const browserPath = trovaBrowser();
