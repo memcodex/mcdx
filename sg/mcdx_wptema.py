@@ -1128,8 +1128,8 @@ def _builder(self, corpo_cls):
         ids = det.get("composizioni", {}).get(src) or []
         if not src or not ids or src in det.get("incomplete", set()):
             continue
-        if pg.get("modello") and pg["modello"] != "page":
-            continue          # pagina speciale con un modello proprio: resta com'è
+        # anche una pagina «speciale» (struttura diversa dalle interne), se è fatta tutta di mattoni:
+        # le sue sezioni si modificano come le altre invece di restare in un modello fisso
         pg["builder"] = {"content": [{"type": i, "props": dict(per_id[i].get("predefiniti", {}), id="%s-%d" % (i, k + 1))}
                                      for k, i in enumerate(ids)], "root": {"props": {}}}
         pg["modello"] = "page-builder"
