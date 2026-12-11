@@ -6,6 +6,7 @@ sidebar:
 ---
 
 The PDF files are generated again with every update of this site.
+The documentation is released under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): reuse it freely, citing the source.
 
 | File | Contents |
 | --- | --- |

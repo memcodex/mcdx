@@ -98,13 +98,15 @@ The commands and messages are currently in Italian; the documentation is in Engl
 | `sg/css/` | MCDX Mood (CSS) and its starter; `fonts/` Questrial | MIT; Questrial: SIL OFL 1.1 |
 | `dev/` | the command on your computer (`mcdx.py`) | MIT |
 | `vscode/` | VS Code extension for marking templates | MIT |
+| `docs/` | documentation site (Starlight) and PDF files | CC BY 4.0 (code: MIT) |
 | `install-stack.sh`, `install-dev.*` | server and computer setup | MIT |
 | `build.sh` | builds `dist/mcdx` (a single file) and `dist/mcdx-dev.tar.gz` | MIT |
 
 ## Licence
 
-Everything is released under the **MIT** licence (see `LICENSE`), except the WordPress plugins in `plugins/`,
-released under **GPL-2.0-or-later** (MCDX Authelia: MIT). MIT code is compatible with the GPL, so generated themes
+The software is released under the **MIT** licence (see `LICENSE`), except the WordPress plugins in `plugins/`,
+released under **GPL-2.0-or-later** (MCDX Authelia: MIT). The documentation in `docs/` (site and PDF files) is released
+under **CC BY 4.0**: reuse it freely, citing the source (see `docs/LICENSE`). MIT code is compatible with the GPL, so generated themes
 can be distributed under the GPL like any WordPress theme. The Questrial font is released under the SIL Open Font License 1.1.
 
 ## Support

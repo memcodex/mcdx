@@ -6,6 +6,7 @@ sidebar:
 ---
 
 I PDF si rigenerano a ogni aggiornamento di questo sito.
+La documentazione è rilasciata con licenza [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.it): si può riusare liberamente citando la fonte.
 
 | File | Contenuto |
 | --- | --- |
