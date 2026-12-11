@@ -5633,6 +5633,7 @@ cmd_static_create() {
   static_warn_dynamic
   log "Configurazione di ${cms} come CMS"
   cms_setup "$dom"
+  load_site "$cms"; cf_auto cache                        # il CMS non va nella cache di Cloudflare
 
   log "Sito statico ${dom}"
   cmd_create "$dom" --static "${site_opts[@]}" >/dev/null
@@ -5702,6 +5703,7 @@ cmd_static_convert() {
   fi
   load_site "$cms"
   cms_setup "$dom"
+  load_site "$cms"; cf_auto cache                        # il CMS non va nella cache di Cloudflare
 
   # 2. prima copia statica, generata PRIMA di toccare il sito attuale
   load_site "$dom"
@@ -6346,6 +6348,7 @@ authelia_on() {  # sul sito caricato; $1 = email ammesse (separate da virgola)
   local nuovi; nuovi="$(authelia_add_users "$1")"
   AUTHELIA=1; AUTHELIA_USERS="$1"; save_site
   rm -f "$AUTH_FILE"                                     # niente più password condivisa
+  cf_auto cache                                          # pagine protette: niente cache di Cloudflare (né del portale)
   if [[ -f "${PUBLIC}/wp-config.php" ]]; then            # login unico: chi entra con Authelia entra anche in WordPress
     mkdir -p "${PUBLIC}/wp-content/mu-plugins"
     plugin_src mcdx-authelia > "${PUBLIC}/wp-content/mu-plugins/mcdx-authelia.php"
@@ -8114,7 +8117,9 @@ cf_site_fields() {  # sul sito caricato: una riga di campi separati da tab
   has_cert && cert=1
   local shop="-"; [[ "$TYPE" == static && "${SHOP:-0}" == 1 && -n "${SHOP_PATHS:-}" ]] && shop="$SHOP_PATHS"
   local edge="-"; [[ "$TYPE" == static && "${CDN:-server}" != server && -n "${CDN_FQDN:-}" ]] && edge="${CDN_HOST} ${CDN_FQDN} ${CDN} ${CDN_ALTRI:-redirect} ${CDN_DNS:-ok}"
-  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$D" "$(server_names)" "$TYPE" "$wp" "${ACCESS:-0}" "$auth" "$cert" "$STATUS" "$jp" "$shop" "$edge"
+  # CMS di un sito statico o protetto da Authelia: pagine mai in cache su Cloudflare
+  local cms=0; [[ -n "${STATIC_SITE:-}" || ( "${AUTHELIA:-0}" == 1 && "${AUTHELIA_SCOPE:-}" != admin ) ]] && cms=1
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$D" "$(server_names)" "$TYPE" "$wp" "${ACCESS:-0}" "$auth" "$cert" "$STATUS" "$jp" "$shop" "$edge" "$cms"
 }
 
 wp_woo_paths() {  # sul sito caricato: indirizzi di carrello, cassa e account di WooCommerce (vuoto = non c'è)
@@ -8144,7 +8149,8 @@ for l in sites.splitlines():
     S.append({"d": f[0], "hosts": f[1].split(), "type": f[2], "wp": f[3] == "1", "access": f[4] == "1",
               "auth": f[5] == "1", "cert": f[6] == "1", "status": f[7], "jetpack": f[8] == "1",
               "shop": f[9].split() if len(f) > 9 and f[9] not in ("", "-") else [],
-              "edge": dict(zip(("host", "fqdn", "cdn", "altri", "dns"), f[10].split())) if len(f) > 10 and f[10] not in ("", "-") else None})
+              "edge": dict(zip(("host", "fqdn", "cdn", "altri", "dns"), f[10].split())) if len(f) > 10 and f[10] not in ("", "-") else None,
+              "cms": len(f) > 11 and f[11] == "1"})
 site = next(s for s in S if s["d"] == d)
 w = woo.splitlines()
 if w and w[0] == "@woo": site["woo_paths"] = [p for p in w[1:] if p.startswith("/") and p != "/"]
@@ -8601,6 +8607,8 @@ def wp_cache_rule(s):
     ex = ['http.host in %s' % hosts,
           'not starts_with(http.request.uri.path, "/wp-admin")',
           'not starts_with(http.request.uri.path, "/wp-json")',
+          'not starts_with(http.request.uri.path, "/authelia")',
+          'not starts_with(http.request.uri.path, "/_mcdx/")',
           'not http.request.uri.path in {"/wp-login.php" "/xmlrpc.php" "/wp-cron.php" "/wp-comments-post.php"}',
           'not http.request.uri.query contains "preview="',
           'not http.request.uri.query contains "s="',
@@ -8656,9 +8664,9 @@ def cache_part():
         return
     if not s["wp"]:
         out("OK", "Cache: sito PHP non WordPress, nessuna regola (le pagine non vanno in cache)"); return
-    if s["access"] or s["auth"] or s["status"] != "active":
+    if s["access"] or s["auth"] or s.get("cms") or s["status"] != "active":
         drop_rule(ph, wpd, "Cache WordPress")
-        out("OK", "Cache: nessuna regola (sito protetto o sospeso)"); return
+        out("OK", "Cache: nessuna regola (CMS, sito protetto o sospeso)"); return
     drop_rule(ph, std, "Cache del sito statico")
     if ensure_rule(ph, wp_cache_rule(s), "Cache pagine WordPress%s" % (" + WooCommerce (1 ora)" if s.get("woo_paths") is not None else " (2 ore)")):
         print("@cache\tok")
