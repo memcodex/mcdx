@@ -5759,6 +5759,7 @@ cmd_static_status() {
         echo "${D}  ←  ${CMS}"
       fi
       echo "  ultima pubblicazione: ${st}"
+      echo "  online su: $(online_dove)${ONLINE_DOPO:+ (alla prima pubblicazione: ${ONLINE_DOPO})}"
       echo "  automatica: $([[ "$STATIC_AUTO" == 1 ]] && echo sì || echo no) | versioni conservate: $(find "/var/www/${D}/releases" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l) | cache Cloudflare: $([[ "$STATIC_CACHE" == 1 ]] && echo sì || echo no)"
       (( dirty > last )) && echo "  modifiche in attesa di pubblicazione"
       if [[ -n "$STATIC_SRC" && -s "${q}/build.log" ]] && grep -q '"stato": "errore"' "${q}/static-status.json" 2>/dev/null; then echo "  dettagli dell'errore: ${q}/build.log"; fi
