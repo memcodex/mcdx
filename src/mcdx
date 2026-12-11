@@ -2013,7 +2013,15 @@ cmd_wp() {
   load_site "$1"; shift
   [[ -f "${PUBLIC}/wp-config.php" ]] || die "${D} non è un WordPress."
   ensure_wpcli
-  wp_run "$@"
+  # installare o aggiornare plugin, temi e lingue scrive nei file: con il blocco attivo si sblocca per il tempo del comando
+  local relock=0 rc=0
+  if [[ "${1:-}" =~ ^(plugin|theme|language|core)$ ]] && [[ "${2:-}" =~ ^(install|update|delete|uninstall|download)$ || "${1:-} ${2:-} ${3:-}" =~ ^language\ (plugin|theme|core)\ (install|update)$ ]]; then
+    if is_locked; then relock=1; lock_off >/dev/null; else fix_perms; fi
+    mkdir -p "${PUBLIC}/wp-content/upgrade" && chown "${SITE_USER}:www-data" "${PUBLIC}/wp-content/upgrade"
+  fi
+  wp_run "$@" || rc=$?
+  if [[ $relock == 1 ]]; then lock_on >/dev/null; echo "  file di nuovo bloccati" >&2; fi
+  return $rc
 }
 
 cmd_wp_password() {
