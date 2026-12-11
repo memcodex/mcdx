@@ -5649,6 +5649,12 @@ cmd_static_create() {
   Ogni modifica viene pubblicata da sola dopo circa $(( STATIC_DELAY / 60 )) minuti;
   "Pubblica adesso" nella barra in alto di WordPress la pubblica subito.
 EOF
+  local h senza=()
+  for h in "$cms" "$dom"; do load_site "$h"; has_cert || senza+=("$h"); done
+  if [[ ${#senza[@]} -gt 0 ]]; then
+    warn "Senza certificato HTTPS: ${senza[*]} (con Cloudflare in modalità Full rispondono 404 o errore)."
+    for h in "${senza[@]}"; do warn "  Appena il DNS è attivo: mcdx ssl ${h}"; done
+  fi
   load_site "$dom"
   if [[ -z "$online" ]]; then
     cf_auto cache
