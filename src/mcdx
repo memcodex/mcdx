@@ -12204,7 +12204,11 @@ cmd_static_noindex() {  # mcdx sites noindex <dominio> on|off|status: sito di pr
   save_site
   write_vhost "${STATUS:-active}" && reload_web
   log "${D}: $([[ "$NOINDEX" == 1 ]] && echo "fuori dai motori di ricerca (X-Robots-Tag noindex, robots.txt Disallow)" || echo "di nuovo indicizzabile")"
-  [[ "$TYPE" == static ]] && static_publish "$D"
+  if [[ "$TYPE" == static ]]; then
+    if [[ "${STATIC_SRC:-}" == upload && ! -f "${ROOT}/incoming/index.html" ]]; then
+      echo "  Vale dalla prima pubblicazione (mcdx push dalla cartella del progetto)." >&2
+    else static_publish "$D"; fi
+  fi
   [[ "$NOINDEX" == 0 ]] && echo "  In Google Search Console puoi chiedere la nuova scansione delle pagine principali." >&2
   return 0
 }
