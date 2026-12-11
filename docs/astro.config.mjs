@@ -20,6 +20,7 @@ export default defineConfig({
       lastUpdated: true,
       sidebar: [
         { label: 'Getting started', translations: { it: 'Per iniziare' }, items: [{ autogenerate: { directory: 'start' } }] },
+        { label: 'Tutorials', translations: { it: 'Tutorial' }, items: [{ autogenerate: { directory: 'tutorials' } }] },
         { label: 'MCDX Server', items: [{ autogenerate: { directory: 'server' } }] },
         { label: 'MCDX Sites', items: [{ autogenerate: { directory: 'sites' } }] },
         { label: 'MCDX Pages', items: [{ autogenerate: { directory: 'pages' } }] },

@@ -1,0 +1,134 @@
+---
+title: Cheat sheet
+description: Tutti i comandi principali di mcdx in una pagina.
+sidebar:
+  order: 1
+---
+
+Quasi tutto si lancia dal computer con `mcdx <comando>`: quello che non riguarda una cartella del computer
+va al server predefinito via SSH, o a quello indicato con `--server prod`.
+Sostituisci `<dominio>` con il tuo sito. Tutte le opzioni: `mcdx help` e `mcdx sites` sul server.
+
+## Come si lanciano
+
+| Dove | Come | Quando |
+| --- | --- | --- |
+| Computer | `mcdx <comando>` | uso normale (sudo senza password solo per mcdx) |
+| Server, interattivo | `ssh -t prod "sudo mcdx <comando>"` | quando servono chiavi da digitare, conferme o la password di sudo |
+| Aggiornare il computer | `install-dev.ps1 -Archivio mcdx-dev.tar.gz` (Windows) · `install-dev.sh` | dopo ogni pacchetto nuovo |
+| Aggiornare il server | `mcdx server update prod` | subito dopo, così computer e server coincidono |
+
+## Sul computer
+
+| Comando | A cosa serve |
+| --- | --- |
+| `mcdx version` | versione sul computer e sul server; avvisa se i pacchetti non coincidono |
+| `mcdx server add <nome> <utente@host> [--default]` | registra un server |
+| `mcdx server list` · `remove <nome>` · `default <nome>` | elenco, rimozione, server predefinito |
+| `mcdx server cloud-init --domain D` | configurazione per un server nuovo, pronto al primo avvio |
+| `mcdx push [<dominio>] [<cartella>] [--server prod]` | pubblica la cartella: progetto Astro, template o tema |
+| `mcdx link [<cartella>]` | a quale sito e server va la cartella |
+| `mcdx mood <cartella>` | copia lo starter MCDX Mood |
+| `mcdx template <template> [<uscita>] [--wordpress]` | template marcato → Astro + Keystatic, o tema WordPress |
+| `mcdx mark <template> [<uscita>]` | propone la marcatura `data-mcdx` |
+| `mcdx preview <nome> [<cartella>]` | sito d'anteprima sul server |
+| `mcdx seo <cartella>` · `<dominio>` | tabella SEO delle pagine |
+
+## Siti
+
+| Comando | A cosa serve |
+| --- | --- |
+| `mcdx list` | elenco dei siti e stato |
+| `mcdx info <dominio>` | dettagli e credenziali del database |
+| `mcdx create <dominio> [--php 8.3] [--no-www]` | sito vuoto |
+| `mcdx wordpress <dominio> --admin-email E` | crea il sito e installa WordPress |
+| `mcdx sites create <dominio> --admin-email E` | WordPress su `cms.<dominio>` + copia statica |
+| `mcdx clone <sorgente> <nuovo>` | copia di un sito (es. staging), protetta da password |
+| `mcdx promote <staging> <sito>` | porta sul sito il codice dello staging (database escluso) |
+| `mcdx suspend <dominio>` · `resume <dominio>` | offline / di nuovo online (dati intatti) |
+| `mcdx delete <dominio>` | elimina il sito (con archivio finale) |
+| `mcdx www <dominio> on\|off` | aggiunge o toglie `www.<dominio>` |
+| `mcdx ssl <dominio>` | riprova il certificato HTTPS |
+| `mcdx php <dominio> <versione>` | cambia versione di PHP |
+| `mcdx php <dominio> set memory_limit=512M` | php.ini del sito |
+| `mcdx refresh <dominio> \| --all` | rigenera vhost e PHP con la versione attuale di mcdx |
+| `mcdx import <dominio> --ssh … \| --ftp … \| --archive …` | importa un sito da un altro server |
+
+## WordPress
+
+| Comando | A cosa serve |
+| --- | --- |
+| `mcdx wp-check <dominio> \| --all` | aggiornamenti disponibili, senza installarli |
+| `mcdx wp-update <dominio> \| --all` | backup, poi aggiorna core, plugin, temi, traduzioni |
+| `mcdx wp-autoupdate <dominio> \| --all on\|off` | aggiornamenti automatici di sicurezza del core |
+| `mcdx wp-lock <dominio> on\|off\|status` | blocca le modifiche ai file |
+| `mcdx wp-password <dominio> [utente]` | nuova password per un utente |
+| `mcdx wp <dominio> <comando wp-cli>` | qualsiasi comando WP-CLI |
+| `mcdx wpcron <dominio> on\|off` | cron di WordPress dal sistema |
+| `mcdx db optimize <dominio> \| --all` | pulizia e compattazione del database |
+| `mcdx snap <dominio> [nota]` | istantanea di file e database |
+| `mcdx snap list <dominio>` · `snap restore <dominio> last` | elenco / ritorno all'ultima istantanea |
+| `mcdx cache <dominio> local on\|off\|purge` | cache delle pagine sul server |
+
+## Siti statici e hosting
+
+| Comando | A cosa serve |
+| --- | --- |
+| `mcdx sites publish <dominio>` | rigenera e pubblica la copia statica |
+| `mcdx sites status <dominio>` | ultima pubblicazione e dove è online |
+| `mcdx sites rollback <dominio>` | torna alla versione precedente |
+| `mcdx sites convert <dominio>` | un WordPress esistente diventa CMS + sito statico |
+| `mcdx sites revert <dominio>` | torna un WordPress normale |
+| `mcdx sites online <dominio> server\|cloudflare\|cloudflare-cache` | dove è servito il sito statico |
+| `mcdx sites cdn <dominio> s3 --profile P --bucket B --host www.<dominio> --cname C --dns` | servito da un bucket S3; il dominio senza www lo rinvia il server |
+| `mcdx sites cdn <dominio> server` | torna sul server |
+| `mcdx s3 setup <profilo> --provider hms` | chiavi di un bucket S3 (da digitare sul server) |
+| `mcdx s3 list` · `s3 test <profilo> <bucket>` | profili S3 / prova |
+| `mcdx sites forms <dominio> on` | moduli di contatto |
+| `mcdx sites search <dominio> on\|off` | ricerca nel sito statico |
+| `mcdx sites noindex <dominio> on\|off` | fuori dai motori di ricerca |
+| `mcdx sites stats <dominio> on\|off` | clic su telefono, WhatsApp, email |
+| `mcdx sites shop <dominio> ibrido` | negozio WooCommerce ibrido |
+
+## Redirect, Cloudflare e DNS
+
+| Comando | A cosa serve |
+| --- | --- |
+| `mcdx redirect <dominio> add /vecchia/ /nuova/ [--code 302]` | redirect di una pagina |
+| `mcdx redirect <dominio> list` · `remove <da>` · `import file.csv` | elenco, rimozione, importazione |
+| `mcdx redirect domain <vecchio-dominio> <destinazione>` | redirect di un dominio intero |
+| `mcdx redirect sync` | riallinea tutti i redirect |
+| `mcdx cloudflare setup` | token unico di Cloudflare |
+| `mcdx cloudflare zone <dominio> --check` | DNS, SSL, sicurezza e cache della zona |
+| `mcdx cloudflare sealed on\|off\|status` | porte 80/443 aperte solo a Cloudflare |
+| `mcdx cache <dominio> on\|off\|purge\|status` | pagine nella cache di Cloudflare |
+
+## Accesso e sicurezza
+
+| Comando | A cosa serve |
+| --- | --- |
+| `mcdx access <dominio> on --via authelia --users a,b` | CMS protetto da Authelia (password + secondo fattore) |
+| `mcdx access <dominio> users <elenco>` | cambia chi può entrare |
+| `mcdx access <dominio> off` · `status` | toglie la protezione / stato |
+| `mcdx access <dominio> on --users …` | Cloudflare Access invece di Authelia |
+| `mcdx auth <dominio> on\|off` | password semplice e noindex (staging) |
+| `mcdx sleep <dominio> on [--after 60]` · `off` · `status` | pausa automatica del CMS quando nessuno lo usa |
+| `mcdx email smtp --host H --login L --key K --from "Nome <noreply@dominio>"` | SMTP del server per Authelia e moduli |
+| `mcdx email test <email>` | prova l'invio |
+
+## Backup e server
+
+| Comando | A cosa serve |
+| --- | --- |
+| `mcdx backup status` | ultimo esito e prossima esecuzione |
+| `mcdx backup run [dominio]` | backup adesso |
+| `mcdx backup list [dominio]` | backup disponibili |
+| `mcdx backup restore <dominio> [snapshot]` | ripristina file e database |
+| `mcdx backup --dest ovh list <dominio>` | stessa cosa su un'altra destinazione |
+| `mcdx backup setup [nome]` · `dests` · `remove <nome>` | destinazioni |
+| `mcdx recover [dominio…]` | server nuovo: ricrea i siti dal backup |
+| `mcdx db list` · `db export <dominio> [file]` · `db import <dominio> <file>` | database |
+| `mcdx profile` | profilo del server, RAM e siti |
+| `mcdx logs` | spazio occupato dai log |
+| `mcdx data` | dove stanno i dati e servizi esterni usati |
+| `mcdx tune` | adegua MariaDB alla RAM |
