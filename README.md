@@ -47,7 +47,7 @@ The suite has three parts:
 - Older composed pages are converted to blocks automatically.
 
 **Experimental** (in `src/experimental/`, working but lightly tested): Bunny CDN, AWS S3 + CloudFront,
-Scaleway Edge Services.
+Scaleway Edge Services, edge VPS with a copy of the static sites and Scaleway DNS with health checks.
 
 ## Requirements
 

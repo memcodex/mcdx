@@ -37,7 +37,8 @@ First public release of MCDX JAM Suite: MCDX Server, MCDX Sites and MCDX Pages.
 - Section backgrounds: colour with transparency, gradient, image with dark overlay, position, fixed.
 - Pages composed with the previous editor are converted to blocks automatically.
 
-**Experimental** (`src/experimental/`): Bunny CDN, AWS S3 + CloudFront, Scaleway Edge Services.
+**Experimental** (`src/experimental/`): Bunny CDN, AWS S3 + CloudFront, Scaleway Edge Services,
+edge VPS (`mcdx edge`) and Scaleway DNS with health checks (`mcdx dns`).
 
 **Removed before release**
 - The previous page editor (MCDX Builder, based on Puck) and the composed pages for Astro (`/costruttore`):
