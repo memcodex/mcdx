@@ -39,3 +39,16 @@ mcdx wp esempio.it plugin list
 ```
 
 esegue qualsiasi comando WP-CLI come utente del sito.
+
+## Lingue
+
+Un sito WordPress in più lingue, con [Polylang](https://wordpress.org/plugins/polylang/):
+
+```bash
+mcdx wp-lang esempio.it it en --copy     # italiano principale, inglese su /en/
+mcdx wp-lang esempio.it status
+```
+
+La prima lingua è la principale (indirizzi senza prefisso); le altre stanno in `/xx/`.
+`--copy` crea le copie collegate di pagine, articoli e menu, da tradurre nell'editor.
+Il tema generato da MCDX mostra il selettore di lingua nel menu principale e la copia statica comprende tutte le lingue.

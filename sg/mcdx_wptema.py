@@ -1530,6 +1530,14 @@ function mcdx_menu($attrs) {
         $out .= '<li' . $c($attrs['li'] ?? '') . '><a' . $c(($attrs['a'] ?? '') . ($att ? ' active' : ''))
               . ($att ? ' aria-current="page"' : '') . ' href="' . esc_url($v->url) . '">' . esc_html($v->title) . '</a></li>';
     }
+    // sito multilingue (Polylang, mcdx wp-lang): le altre lingue in fondo al menu principale
+    if ($luogo === 'principale' && function_exists('pll_the_languages')) {
+        foreach ((array) pll_the_languages(['raw' => 1, 'hide_if_empty' => 0, 'hide_if_no_translation' => 0]) as $l) {
+            if (!empty($l['current_lang'])) continue;
+            $out .= '<li' . $c(trim(($attrs['li'] ?? '') . ' mcdx-lingua')) . '><a' . $c($attrs['a'] ?? '') . ' href="' . esc_url($l['url'])
+                  . '" hreflang="' . esc_attr($l['locale'] ?? $l['slug']) . '" lang="' . esc_attr($l['slug']) . '">' . esc_html(strtoupper($l['slug'])) . '</a></li>';
+        }
+    }
     return $out . '</ul>';
 }
 

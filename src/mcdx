@@ -64,6 +64,7 @@
 #                                    crea il sito (se serve) e installa WordPress
 #    mcdx wpcron  <dominio> on|off   attività pianificate di WordPress dal cron di sistema
 #    mcdx wp-password <dominio> [utente]
+#    mcdx wp-lang <dominio> it en [--copy] | status   sito in più lingue (Polylang): la prima è la principale, le altre su /xx/
 #                                    nuova password per un utente WordPress
 #    mcdx wp      <dominio> <comando> qualsiasi comando WP-CLI sul sito
 #    mcdx wp-lock <dominio> on|off|status
@@ -2022,6 +2023,142 @@ cmd_wp() {
   wp_run "$@" || rc=$?
   if [[ $relock == 1 ]]; then lock_on >/dev/null; echo "  file di nuovo bloccati" >&2; fi
   return $rc
+}
+
+cmd_wp_lang() {  # mcdx wp-lang <dominio> <lingue…> [--copy] | status: sito WordPress in più lingue con Polylang
+  [[ $# -ge 2 ]] || die "Uso: mcdx wp-lang <dominio> <lingua principale> <altre lingue…> [--copy] | status   (es. mcdx wp-lang esempio.it it en --copy)"
+  local dom="$1"; shift
+  load_site "$dom"
+  if [[ "$TYPE" == static && -n "${CMS:-}" ]]; then dom="$CMS"; load_site "$dom"; fi   # sito statico: le lingue si impostano nel suo CMS
+  [[ -f "${PUBLIC}/wp-config.php" ]] || die "${D} non è un WordPress."
+  ensure_wpcli
+  if [[ "$1" == status ]]; then
+    wp_run plugin is-active polylang 2>/dev/null || { echo "${D}: una sola lingua (Polylang non attivo)"; return; }
+    wp_run eval 'foreach (pll_languages_list(["fields"=>""]) as $l) printf("%s  %s%s  %s\n", $l->slug, $l->locale, $l->slug === pll_default_language() ? " (principale)" : "", $l->get_home_url());'
+    return
+  fi
+  local args=() a
+  for a in "$@"; do
+    case "$a" in
+      --copy|--copia) args+=(copia) ;;
+      [a-z][a-z]|[a-z][a-z]_[A-Z][A-Z]|[a-z][a-z][a-z]_[A-Z][A-Z]) args+=("$a") ;;
+      *) die "Lingua non valida: ${a} (usa codici come it, en, de oppure it_IT, en_GB)" ;;
+    esac
+  done
+  if ! wp_run plugin is-active polylang 2>/dev/null; then
+    log "Polylang su ${D}"
+    cmd_wp "$D" plugin install polylang --activate >/dev/null || die "Polylang non installato."
+  fi
+  local f="${ROOT}/tmp/mcdx-wp-lang.php"
+  cat > "$f" <<'MCDXLINGUE'
+<?php
+// mcdx wp-lang: lingue con Polylang. Argomenti di eval-file: le lingue (it, en o it_IT, en_GB…; la prima è la principale)
+// e «copia» per creare le copie da tradurre di pagine, articoli e menu.
+if (!function_exists('PLL') || !function_exists('pll_set_post_language')) { fwrite(STDERR, "Polylang non è attivo.\n"); exit(1); }
+$copia = in_array('copia', $args, true);
+$locali = array_values(array_diff($args, ['copia']));
+if (!$locali) { fwrite(STDERR, "Indica le lingue, la principale per prima (es. it en).\n"); exit(1); }
+$nomi = include POLYLANG_DIR . '/src/settings/languages.php';
+$brevi = ['it' => 'it_IT', 'en' => 'en_GB', 'de' => 'de_DE', 'fr' => 'fr_FR', 'es' => 'es_ES', 'nl' => 'nl_NL', 'pt' => 'pt_PT'];
+$pll = PLL();
+$slugs = [];
+foreach ($locali as $i => $l) {
+    $loc = $brevi[$l] ?? $l;
+    if (empty($nomi[$loc])) { fwrite(STDERR, "Lingua sconosciuta: $l\n"); exit(1); }
+    $slug = $nomi[$loc]['code'];
+    $slugs[] = $slug;
+    if (!$pll->model->get_language($slug)) {
+        $r = $pll->model->add_language(['locale' => $loc, 'term_group' => $i]);
+        if (is_wp_error($r)) { fwrite(STDERR, "$slug: " . $r->get_error_message() . "\n"); exit(1); }
+        echo "lingua aggiunta: $slug ($loc)\n";
+    }
+}
+$pll->model->clean_languages_cache();
+$def = $slugs[0];
+$pll->model->languages->update_default($def);
+// indirizzi: lingua principale senza prefisso, le altre in /xx/ (home in /xx/, non /xx/home-xx/); niente scelta della lingua dal browser (la copia statica è una sola)
+foreach (['force_lang' => 1, 'hide_default' => true, 'rewrite' => true, 'browser' => false, 'redirect_lang' => true] as $k => $v) {
+    if ($pll->options->has($k)) $pll->options->set($k, $v);
+}
+$pll->options->save();
+$pll->model->set_language_in_mass($pll->model->get_language($def));   // tutto ciò che non ha lingua va nella principale
+echo "lingua principale: $def; altre: " . implode(', ', array_slice($slugs, 1)) . "\n";
+
+if ($copia) {
+    $tipi = ['page', 'post'];
+    if (defined('MCDX_TIPO') && MCDX_TIPO) $tipi[] = MCDX_TIPO;
+    $mappa = [];   // id originale → [lingua → id copia]
+    foreach (get_posts(['post_type' => $tipi, 'post_status' => ['publish', 'draft', 'private'], 'numberposts' => -1, 'lang' => $def]) as $p) {
+        $tr = pll_get_post_translations($p->ID);
+        $tr[$def] = $p->ID;
+        foreach (array_slice($slugs, 1) as $l) {
+            if (!empty($tr[$l])) { $mappa[$p->ID][$l] = $tr[$l]; continue; }
+            $id = wp_insert_post(wp_slash([
+                'post_type' => $p->post_type, 'post_status' => $p->post_status, 'post_title' => $p->post_title,
+                'post_content' => $p->post_content, 'post_excerpt' => $p->post_excerpt, 'post_author' => $p->post_author,
+                'post_date' => $p->post_date, 'menu_order' => $p->menu_order, 'post_name' => $p->post_name . '-' . $l,
+                'post_parent' => $p->post_parent ? (int) ($mappa[$p->post_parent][$l] ?? 0) : 0,
+            ]), true);
+            if (is_wp_error($id)) { fwrite(STDERR, "{$p->post_title}: " . $id->get_error_message() . "\n"); continue; }
+            foreach (get_post_meta($p->ID) as $k => $vals) {
+                if (in_array($k, ['_edit_lock', '_edit_last', '_wp_old_slug', '_pll_strings_translations'], true)) continue;
+                foreach ($vals as $v) add_post_meta($id, $k, wp_slash(maybe_unserialize($v)));
+            }
+            pll_set_post_language($id, $l);
+            $tr[$l] = $id;
+            pll_save_post_translations($tr);
+            $mappa[$p->ID][$l] = $id;
+            echo "copia $l: {$p->post_type} «{$p->post_title}» → $id\n";
+        }
+    }
+    // menu: uno per lingua, stesse voci, collegate alle copie
+    $temi = get_stylesheet();
+    $menus = $pll->options['nav_menus'];
+    $loc = get_theme_mod('nav_menu_locations', []);
+    foreach ($loc as $luogo => $mid) {
+        if (!$mid || strpos($luogo, '___') !== false) continue;   // le posizioni «luogo___xx» sono quelle che Polylang aggiunge per lingua
+        $menus[$temi][$luogo][$def] = $mid;
+        $m = wp_get_nav_menu_object($mid);
+        foreach (array_slice($slugs, 1) as $l) {
+            if (!empty($menus[$temi][$luogo][$l])) continue;
+            $nuovo = wp_create_nav_menu($m->name . ' (' . $l . ')');
+            if (is_wp_error($nuovo)) { $o = wp_get_nav_menu_object($m->name . ' (' . $l . ')'); $nuovo = $o ? $o->term_id : 0; }
+            if (!$nuovo) continue;
+            $home_def = trailingslashit(home_url()); $home_l = $home_def . $l . '/';   // lingua principale senza prefisso
+            $padri = [];
+            foreach (wp_get_nav_menu_items($mid) ?: [] as $v) {
+                $dati = ['menu-item-title' => $v->title, 'menu-item-status' => 'publish', 'menu-item-classes' => implode(' ', (array) $v->classes),
+                         'menu-item-parent-id' => $v->menu_item_parent ? (int) ($padri[$v->menu_item_parent] ?? 0) : 0];
+                if ($v->type === 'post_type' && !empty($mappa[$v->object_id][$l])) {
+                    $dati += ['menu-item-type' => 'post_type', 'menu-item-object' => $v->object, 'menu-item-object-id' => $mappa[$v->object_id][$l]];
+                } else {
+                    $url = $v->url;
+                    if (strpos($url, $home_def) === 0) $url = $home_l . ltrim(substr($url, strlen($home_def)), '/');
+                    $dati += ['menu-item-type' => 'custom', 'menu-item-url' => $url];
+                }
+                $padri[$v->ID] = wp_update_nav_menu_item($nuovo, 0, $dati);
+            }
+            $menus[$temi][$luogo][$l] = $nuovo;
+            echo "menu $luogo ($l): {$m->name} ($l)\n";
+        }
+    }
+    $pll->options->set('nav_menus', $menus);
+    $pll->options->save();
+}
+delete_option('rewrite_rules');
+$pll->model->clean_languages_cache();
+echo "fatto\n";
+MCDXLINGUE
+  chown "${SITE_USER}:www-data" "$f"
+  log "Lingue di ${D}: ${args[*]}"
+  wp_run eval-file "$f" "${args[@]}" || { rm -f "$f"; die "Configurazione delle lingue non riuscita."; }
+  rm -f "$f"
+  if [[ -n "${STATIC_SITE:-}" ]]; then
+    log "Ripubblico ${STATIC_SITE} con tutte le lingue"
+    static_publish "$STATIC_SITE" || warn "Pubblicazione non riuscita: mcdx sites publish ${STATIC_SITE}"
+  fi
+  [[ " ${args[*]} " == *" copia "* ]] && echo "  Le copie hanno il testo della lingua principale: traducile nell'editor (la lingua si sceglie in alto a destra in Pagine e Articoli)." >&2
+  true
 }
 
 cmd_wp_password() {
@@ -12794,6 +12931,7 @@ case "$cmd" in
   _plugins-refresh) cmd_plugins_refresh ;;
   wp)      cmd_wp      "$@" ;;
   wp-password) cmd_wp_password "$@" ;;
+  wp-lang)     cmd_wp_lang "$@" ;;
   logs)    cmd_logs    "$@" ;;
   bleemeo) cmd_bleemeo "$@" ;;
   profile) cmd_profile "$@" ;;
