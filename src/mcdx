@@ -4706,8 +4706,12 @@ wptema_installa() {  # $1 cartella generata da mcdx sites template --wordpress, 
   wp --path="$wpdir" --allow-root theme activate "$(basename "$tema")" >/dev/null
   wp --path="$wpdir" --allow-root eval-file "$(readlink -f "$out")/installa-wp.php"
   # file del tema e immagini caricate leggibili da nginx (gruppo www-data, come fix_perms): altrimenti 403 sulle immagini
-  chown -R "${ownwp}:www-data" "$wpdir/wp-content/themes/$(basename "$tema")" "$wpdir/wp-content/uploads" 2>/dev/null
-  chmod -R g+rX "$wpdir/wp-content/themes/$(basename "$tema")" "$wpdir/wp-content/uploads" 2>/dev/null
+  # anche plugin (ACF installato qui da root), upgrade e lingue: WordPress deve poterci scrivere per installare altro
+  local d; for d in "themes/$(basename "$tema")" uploads plugins upgrade languages mu-plugins; do
+    [[ -e "$wpdir/wp-content/$d" ]] || continue
+    chown -R "${ownwp}:www-data" "$wpdir/wp-content/$d" 2>/dev/null
+    chmod -R g+rX "$wpdir/wp-content/$d" 2>/dev/null
+  done
   true
 }
 
@@ -6358,9 +6362,9 @@ authelia_on() {  # sul sito caricato; $1 = email ammesse (separate da virgola)
   rm -f "$AUTH_FILE"                                     # niente più password condivisa
   cf_auto cache                                          # pagine protette: niente cache di Cloudflare (né del portale)
   if [[ -f "${PUBLIC}/wp-config.php" ]]; then            # login unico: chi entra con Authelia entra anche in WordPress
-    mkdir -p "${PUBLIC}/wp-content/mu-plugins"
+    [[ -d "${PUBLIC}/wp-content/mu-plugins" ]] || { mkdir -p "${PUBLIC}/wp-content/mu-plugins"; chown "$(stat -c %U "${PUBLIC}/wp-config.php"):www-data" "${PUBLIC}/wp-content/mu-plugins"; chmod 2750 "${PUBLIC}/wp-content/mu-plugins"; }
     plugin_src mcdx-authelia > "${PUBLIC}/wp-content/mu-plugins/mcdx-authelia.php"
-    chown "$(stat -c %U "${PUBLIC}/wp-config.php"):" "${PUBLIC}/wp-content/mu-plugins/mcdx-authelia.php" 2>/dev/null || true
+    chown "$(stat -c %U "${PUBLIC}/wp-config.php"):www-data" "${PUBLIC}/wp-content/mu-plugins/mcdx-authelia.php" 2>/dev/null || true
   fi
   authelia_render >/dev/null
   write_vhost "$STATUS"; reload_web
