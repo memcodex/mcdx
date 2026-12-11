@@ -407,7 +407,7 @@ def tipo_cartella(d):
         return "tema"
     if os.path.isfile(os.path.join(d, "theme.json")) and os.path.isfile(os.path.join(os.path.dirname(os.path.abspath(d)), "installa-wp.php")):
         return "tema-dentro"
-    if any(f.endswith(".html") for f in os.listdir(d)):
+    if os.path.isfile(os.path.join(d, "index.html")):   # un template ha sempre la sua home
         return "template"
     return None
 

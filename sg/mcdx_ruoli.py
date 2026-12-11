@@ -65,6 +65,8 @@ def ruoli(pagine):
 def testo_principale(s):
     """il contenitore del testo di una pagina: più paragrafi, fuori da testata, menu, piè di pagina e moduli"""
     best, punti = None, 0
+    if s.body is None:   # frammento HTML senza <body> (es. un file salvato da una mail)
+        return None
     for c in s.body.find_all(["div", "section", "main", "article"]):
         if c.find_parent(["nav", "footer", "form"]) or c.find("form") or c.find("h1"):
             continue
