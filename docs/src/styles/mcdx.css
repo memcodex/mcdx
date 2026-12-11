@@ -1,0 +1,14 @@
+/* MCDX Mood: bianco e nero, Questrial */
+@font-face { font-family: 'Questrial'; src: url('/fonts/questrial.woff2') format('woff2'); font-display: swap; }
+:root {
+  --sl-font: 'Questrial', system-ui, sans-serif;
+  --sl-color-accent-low: #2a2a2a;
+  --sl-color-accent: #e8e8e8;
+  --sl-color-accent-high: #ffffff;
+}
+:root[data-theme='light'] {
+  --sl-color-accent-low: #ececec;
+  --sl-color-accent: #141414;
+  --sl-color-accent-high: #000000;
+}
+.site-title { font-weight: 400; letter-spacing: 0.02em; }

@@ -1,0 +1,32 @@
+---
+title: MCDX JAM Suite
+description: One VPS for many WordPress and static sites, managed from the command line.
+template: splash
+hero:
+  tagline: One VPS for many WordPress and static sites. A control panel without the panel.
+  actions:
+    - text: Get started
+      link: /start/introduction/
+      icon: right-arrow
+    - text: GitHub
+      link: https://github.com/memcodex/mcdx
+      icon: external
+      variant: minimal
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+
+<CardGrid>
+  <Card title="MCDX Server" icon="setting">
+    The server and its sites: WordPress, PHP, HTTPS, access with Authelia, encrypted backups, email and forms.
+  </Card>
+  <Card title="MCDX Sites" icon="rocket">
+    Static sites from WordPress or from an HTML template, generated WordPress themes, publishing from your computer.
+  </Card>
+  <Card title="MCDX Pages" icon="document">
+    Every section of your template becomes a Gutenberg block, with backgrounds and the site's own look.
+  </Card>
+  <Card title="Open source" icon="open-book">
+    MIT licence. Use it, change it, run it on any VPS.
+  </Card>
+</CardGrid>
