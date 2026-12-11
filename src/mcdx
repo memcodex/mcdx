@@ -5174,7 +5174,7 @@ online_predefinita() {  # $1 dominio → destinazione quando non viene indicata
 
 online_dove() {  # sul sito caricato: dove è online adesso
   case "${CDN:-server}" in
-    cfpages) echo "cloudflare (Cloudflare Pages, progetto ${CFP_PROJECT})" ;;
+    cfpages) echo "cloudflare (Cloudflare Pages, progetto ${CFP_PROJECT}${CDN_FQDN:+, https://${CDN_FQDN}}${CDN_HOST:+ → https://${CDN_HOST}})" ;;
     scaleway) echo "scaleway (Object Storage + Edge Services, bucket ${SCW_BUCKET})" ;;
     s3) echo "s3 (bucket ${S3_BUCKET}, profilo ${S3_PROFILE}${S3_PURGE:+, cache ${S3_PURGE}})" ;;
     bunny) if [[ -n "${BUNNY_STORAGE:-}" ]]; then echo "bunny (spazio di Bunny in Germania + CDN)"; else echo "bunny (Bunny CDN davanti al server)"; fi ;;
