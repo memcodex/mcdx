@@ -5,7 +5,14 @@ sidebar:
   order: 1
 ---
 
-MCDX Sites builds static sites from WordPress or from a marked HTML template, generates WordPress themes from templates,
-and publishes from your computer with `mcdx push`.
+MCDX Sites gives you three ways to make a site, all published as static pages:
 
-**MCDX Mood** is the design starter: `mcdx mood <folder>` copies it, `mcdx push example.com` installs it.
+| Starting point | Result | Editing |
+| --- | --- | --- |
+| A WordPress site | static copy of the site | WordPress on `cms.<domain>` |
+| An HTML template | WordPress block theme + static copy | WordPress, with fields and sections |
+| An HTML template | Astro project | Keystatic panel |
+| Nothing | MCDX Mood starter | WordPress |
+
+The commands that work on files run on your computer (`mcdx mood`, `mcdx template`, `mcdx push`);
+the others run on the server.

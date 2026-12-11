@@ -5,7 +5,14 @@ sidebar:
   order: 1
 ---
 
-MCDX Sites crea siti statici da WordPress o da un template HTML marcato, genera temi WordPress dai template
-e pubblica dal tuo computer con `mcdx push`.
+MCDX Sites offre tre strade per fare un sito, tutte pubblicate come pagine statiche:
 
-**MCDX Mood** è lo starter grafico: `mcdx mood <cartella>` lo copia, `mcdx push esempio.it` lo installa.
+| Punto di partenza | Risultato | Si modifica con |
+| --- | --- | --- |
+| Un sito WordPress | copia statica del sito | WordPress su `cms.<dominio>` |
+| Un template HTML | tema WordPress a blocchi + copia statica | WordPress, con campi e sezioni |
+| Un template HTML | progetto Astro | pannello Keystatic |
+| Niente | starter MCDX Mood | WordPress |
+
+I comandi che lavorano sui file girano sul tuo computer (`mcdx mood`, `mcdx template`, `mcdx push`);
+gli altri sul server.

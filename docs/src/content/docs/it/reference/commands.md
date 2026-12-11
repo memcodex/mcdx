@@ -5,7 +5,7 @@ sidebar:
   order: 1
 ---
 
-Tutte le opzioni con `mcdx help`. Sostituisci `<dominio>` con il tuo sito.
+Tutte le opzioni con `mcdx help` sul server e `mcdx sites`. Sostituisci `<dominio>` con il tuo sito. Ogni sezione della documentazione ha le sue tabelle.
 
 ## Siti
 

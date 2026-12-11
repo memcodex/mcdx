@@ -1,0 +1,41 @@
+---
+title: WordPress
+description: Aggiornamenti, blocco dei file, cache e WP-CLI.
+sidebar:
+  order: 3
+---
+
+## Aggiornamenti
+
+Gli aggiornamenti automatici di WordPress sono **spenti** di proposito: un aggiornamento non rompe mai un sito mentre nessuno lo controlla.
+
+| Comando | A cosa serve |
+| --- | --- |
+| `mcdx wp-check --all` | aggiornamenti disponibili, senza installarli |
+| `mcdx wp-update <dominio> \| --all` | prima il backup, poi core, plugin, temi, traduzioni |
+| `mcdx wp-autoupdate <dominio> on` | aggiornamenti di sicurezza del core automatici |
+
+## Protezione
+
+| Comando | A cosa serve |
+| --- | --- |
+| `mcdx wp-lock <dominio> on` | i file di WordPress non si possono modificare (gli aggiornamenti passano comunque da `mcdx`) |
+| `mcdx auth <dominio> on` | password e noindex, per gli staging |
+| `mcdx wp-password <dominio> [utente]` | nuova password per un utente |
+
+## Prestazioni
+
+| Comando | A cosa serve |
+| --- | --- |
+| `mcdx cache <dominio> on` | pagine nella cache di Cloudflare, svuotata a ogni modifica |
+| `mcdx cache <dominio> local on` | cache delle pagine sul server (nginx), senza Cloudflare |
+| `mcdx wpcron <dominio> on` | attività pianificate di WordPress dal cron di sistema |
+| `mcdx db optimize <dominio>` | pulizia e compattazione del database |
+
+## Tutto il resto
+
+```bash
+mcdx wp esempio.it plugin list
+```
+
+esegue qualsiasi comando WP-CLI come utente del sito.

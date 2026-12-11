@@ -5,7 +5,7 @@ sidebar:
   order: 1
 ---
 
-Run `mcdx help` for every option. Replace `<domain>` with your site.
+Run `mcdx help` on the server and `mcdx sites` for every option. Replace `<domain>` with your site. Each section of this documentation has its own tables.
 
 ## Sites
 
