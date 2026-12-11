@@ -1,0 +1,7 @@
+{
+ "mcdx-video-consent": "El vídeo se carga desde {servizio} solo cuando lo reproduces: {servizio} puede usar cookies y transferir datos fuera de la UE.",
+ "mcdx-video-watch": "Ver el vídeo",
+ "mcdx-video-empty": "Elige un vídeo",
+ "mcdx-video-pick": "Elegir un archivo de vídeo",
+ "mcdx-video-note": "Un archivo de vídeo del sitio no envía datos a nadie. YouTube y Vimeo solo se cargan cuando el visitante pulsa reproducir."
+}

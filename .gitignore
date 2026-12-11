@@ -1,0 +1,6 @@
+dist/
+*.zip
+__pycache__/
+vscode/sg/
+*.vsix
+TODO.md

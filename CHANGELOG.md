@@ -1,0 +1,44 @@
+# Changelog
+
+Versions follow [semantic versioning](https://semver.org/).
+
+## [0.1.0] – unreleased
+
+First public release of MCDX JAM Suite: MCDX Server, MCDX Sites and MCDX Pages.
+
+**MCDX Server**
+- `mcdx`: WordPress sites, several PHP versions, HTTPS, staging, clones and promotion, import from other hosts
+  (`mcdx import`, MCDX Migrate plugin).
+- Access with Authelia on the server (password and second factor) or Cloudflare Access; single sign-on into
+  WordPress; «Your sites» page; automatic sleep of unused CMSs.
+- Encrypted restic backups to one or more S3 destinations, status per site in the WordPress dashboard,
+  `mcdx recover` to rebuild a whole server, snapshots from WordPress.
+- WordPress updates on request with a backup first (`mcdx wp-update`); automatic updates off by default.
+- Outgoing email via SMTP; forms received on the server, on Scaleway or on Cloudflare.
+- Redirects of pages and whole domains, on Cloudflare and on the server.
+- Server profiles (`mcdx profile`), log cleanup, Bleemeo monitoring URLs, `mcdx version` with package check.
+
+**MCDX Sites**
+- Static copy of WordPress sites with the CMS on a subdomain; Pagefind search; privacy-friendly click counter.
+- Template → WordPress block theme: fields, taxonomies, content types (`data-mcdx-tipo`), menus, sample content,
+  theme screenshot, automatic phone menu.
+- MCDX Mood starter (`mcdx mood`) with the Questrial font; **Aspetto MCDX** panel (colours with clear names,
+  uploadable fonts, shapes, backgrounds of site, header and footer, live preview); admin area in the Mood style
+  (dashboard with publishing, drafts, backups and support form, guide).
+- Hybrid WooCommerce shop: static catalogue, dynamic cart and checkout on the same domain.
+- Static site served by the server, Cloudflare Pages, Cloudflare cache or an S3 bucket (e.g. HostMyServers);
+  with a bucket the bare domain points to the server, which redirects it to `www`.
+- Astro + Keystatic sites from upload, git or a panel on the server; `mcdx sites audit` before a conversion.
+- `mcdx push` from Windows, macOS and Linux: only changed files, resumable.
+- `mcdx-mirror.sh`: static copy of any site from any computer.
+
+**MCDX Pages**
+- Every template section is a Gutenberg block («Sezioni del sito»), with a full-width page template.
+- Section backgrounds: colour with transparency, gradient, image with dark overlay, position, fixed.
+- Pages composed with the previous editor are converted to blocks automatically.
+
+**Experimental** (`src/experimental/`): Bunny CDN, AWS S3 + CloudFront, Scaleway Edge Services.
+
+**Removed before release**
+- The previous page editor (MCDX Builder, based on Puck) and the composed pages for Astro (`/costruttore`):
+  pages are composed in Gutenberg.

@@ -1,0 +1,4 @@
+test/**
+.vscodeignore
+**/__pycache__/**
+*.vsix

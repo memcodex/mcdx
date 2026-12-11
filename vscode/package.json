@@ -1,0 +1,69 @@
+{
+  "name": "mcdx-sg",
+  "displayName": "MCDX Sites",
+  "description": "Da un template HTML a un sito Astro + Keystatic: propone le marcature data-mcdx nel codice e lancia conversione, schema, tabella SEO e importazione da WordPress.",
+  "version": "0.1.0",
+  "publisher": "memcodex",
+  "license": "MIT",
+  "homepage": "https://mcdx.dev",
+  "repository": { "type": "git", "url": "https://github.com/memcodex/mcdx" },
+  "engines": { "vscode": "^1.85.0" },
+  "categories": ["Other", "Linters"],
+  "keywords": ["astro", "keystatic", "template", "static site", "wordpress", "mcdx"],
+  "main": "./extension.js",
+  "activationEvents": ["onLanguage:html"],
+  "contributes": {
+    "commands": [
+      { "command": "mcdx.proponi", "title": "Proponi le marcature", "category": "MCDX" },
+      { "command": "mcdx.accettaTutte", "title": "Accetta tutte le proposte", "category": "MCDX" },
+      { "command": "mcdx.ignoraTutte", "title": "Ignora tutte le proposte", "category": "MCDX" },
+      { "command": "mcdx.dimenticaIgnorate", "title": "Rimetti le proposte ignorate", "category": "MCDX" },
+      { "command": "mcdx.converti", "title": "Converti il template in Astro", "category": "MCDX" },
+      { "command": "mcdx.schema", "title": "Applica lo schema (mcdx-schema.yaml)", "category": "MCDX" },
+      { "command": "mcdx.seo", "title": "Tabella SEO", "category": "MCDX" },
+      { "command": "mcdx.importaWp", "title": "Importa da WordPress", "category": "MCDX" },
+      { "command": "mcdx.importaCsv", "title": "Importa da un foglio (CSV, Excel)", "category": "MCDX" },
+      { "command": "mcdx.traduci", "title": "Bozze di traduzione automatica (da rivedere)", "category": "MCDX" },
+      { "command": "mcdx.lingueAdd", "title": "Aggiungi una lingua al sito", "category": "MCDX" },
+      { "command": "mcdx.lingueSync", "title": "Rigenera le pagine delle lingue (dopo una modifica in src/pagine)", "category": "MCDX" },
+      { "command": "mcdx.optimize", "title": "MCDX Optimizer: sito più leggero, nessun dato a terzi", "category": "MCDX" },
+      { "command": "mcdx.risorse", "title": "Porta nel sito font e librerie esterne", "category": "MCDX" },
+      { "command": "mcdx.layout", "title": "Estrai il layout comune (Base.astro)", "category": "MCDX" }
+    ],
+    "menus": {
+      "editor/title": [
+        { "command": "mcdx.proponi", "when": "resourceLangId == html", "group": "navigation" }
+      ],
+      "editor/context": [
+        { "command": "mcdx.proponi", "when": "resourceLangId == html", "group": "mcdx@1" }
+      ],
+      "explorer/context": [
+        { "command": "mcdx.proponi", "when": "resourceLangId == html", "group": "mcdx@1" },
+        { "command": "mcdx.converti", "when": "explorerResourceIsFolder", "group": "mcdx@2" },
+        { "command": "mcdx.schema", "when": "resourceFilename == mcdx-schema.yaml || explorerResourceIsFolder", "group": "mcdx@3" },
+        { "command": "mcdx.seo", "when": "explorerResourceIsFolder", "group": "mcdx@4" },
+        { "command": "mcdx.importaWp", "when": "resourceExtname == .xml || explorerResourceIsFolder", "group": "mcdx@5" },
+        { "command": "mcdx.importaCsv", "when": "resourceExtname == .csv || resourceExtname == .xlsx || explorerResourceIsFolder", "group": "mcdx@6" },
+        { "command": "mcdx.optimize", "when": "explorerResourceIsFolder", "group": "mcdx@7" },
+        { "command": "mcdx.risorse", "when": "explorerResourceIsFolder", "group": "mcdx@7" }
+      ],
+      "commandPalette": [
+        { "command": "mcdx.accettaTutte", "when": "resourceLangId == html" },
+        { "command": "mcdx.ignoraTutte", "when": "resourceLangId == html" }
+      ]
+    },
+    "configuration": {
+      "title": "MCDX Sites",
+      "properties": {
+        "mcdx.python": { "type": "string", "default": "", "description": "Comando di Python 3 (vuoto: python3, python o py -3)." },
+        "mcdx.controllaAlSalvataggio": { "type": "boolean", "default": true, "description": "Al salvataggio di una pagina con marcature data-mcdx, controlla quelle scritte a mano." }
+      }
+    },
+    "taskDefinitions": [
+      { "type": "mcdx", "properties": { "strumento": { "type": "string" } } }
+    ]
+  },
+  "scripts": {
+    "test": "node test/nucleo.test.js"
+  }
+}

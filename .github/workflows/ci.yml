@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Controlli
+        run: |
+          shellcheck -S warning src/mcdx src/experimental/*.sh install-stack.sh mcdx-mirror.sh build.sh
+          for f in plugins/*.php sg/builder/php/*.php; do php -l "$f"; done
+          python3 -m py_compile sg/*.py dev/mcdx.py
+
+      - name: Build
+        run: |
+          v=""; [[ "$GITHUB_REF" == refs/tags/v* ]] && v="${GITHUB_REF_NAME#v}"
+          ./build.sh $v
+          shellcheck -S warning dist/mcdx
+          bash -n dist/mcdx
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mcdx
+          path: dist/
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/mcdx dist/install-stack.sh dist/mcdx-mirror.sh dist/install-dev.ps1 dist/install-dev.sh dist/mcdx-dev.tar.gz dist/SHA256SUMS \
+            --title "MCDX JAM Suite ${GITHUB_REF_NAME}" --notes "See CHANGELOG.md"

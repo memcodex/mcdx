@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Notizie — La tua attività</title>
+<meta name="description" content="Sito di partenza fatto con MCDX Mood: ogni sezione è un mattone di MCDX Pages.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon.png" type="image/png" sizes="512x512">
+<link rel="apple-touch-icon" href="favicon.png">
+<link rel="stylesheet" href="mcdx.css">
+</head>
+<body>
+<header class="mcdx-testata-sito">
+<div class="contenitore">
+<a class="mcdx-marchio" href="index.html">la tua attività</a>
+<button class="mcdx-menu-apri" type="button" aria-expanded="false" aria-controls="menu-principale"><span class="mcdx-menu-righe"></span><span class="solo-lettori">Menu</span></button>
+<nav id="menu-principale" aria-label="Menu principale">
+<ul class="mcdx-menu">
+<li><a href="index.html">Home</a></li>
+<li><a href="index.html#servizi">Servizi</a></li>
+<li><a href="index.html#chi-siamo">Chi siamo</a></li>
+<li><a href="notizie.html">Notizie</a></li>
+<li><a href="index.html#contatti">Contatti</a></li>
+</ul>
+</nav>
+</div>
+</header>
+<main><section class="sezione">
+<div class="contenitore">
+<div class="titolo-sezione">
+<span class="etichetta">Notizie</span>
+<h1 style="font-size: var(--t-3xl)">Notizie</h1>
+<p>Novità, consigli e racconti dal nostro lavoro.</p>
+</div>
+<div class="griglia" data-mcdx="elenco">
+<article class="scheda alza mcdx-notizia" data-mcdx="articolo">
+<div class="immagine"><img data-mcdx="immagine" src="immagini/scena-1.svg" alt="" width="800" height="600" loading="lazy"></div>
+<time class="etichetta" data-mcdx="data" datetime="2026-11-12">12 novembre 2026</time>
+<h3><a data-mcdx="link" href="notizia.html"><span data-mcdx="titolo">Come scegliere il servizio giusto</span></a></h3>
+<p data-mcdx="riassunto">Tre domande da farsi prima di chiedere un preventivo.</p>
+</article>
+<article class="scheda alza mcdx-notizia" data-mcdx="esempio">
+<div class="immagine"><img data-mcdx="immagine" src="immagini/scena-2.svg" alt="" width="800" height="600" loading="lazy"></div>
+<time class="etichetta" data-mcdx="data" datetime="2026-11-03">3 novembre 2026</time>
+<h3><a data-mcdx="link" href="notizia.html"><span data-mcdx="titolo">Novità dell'inverno</span></a></h3>
+<p data-mcdx="riassunto">Orari, servizi e qualche consiglio per la stagione fredda.</p>
+</article>
+<article class="scheda alza mcdx-notizia" data-mcdx="esempio">
+<div class="immagine"><img data-mcdx="immagine" src="immagini/scena-1.svg" alt="" width="800" height="600" loading="lazy"></div>
+<time class="etichetta" data-mcdx="data" datetime="2026-10-20">20 ottobre 2026</time>
+<h3><a data-mcdx="link" href="notizia.html"><span data-mcdx="titolo">Dietro le quinte di un lavoro</span></a></h3>
+<p data-mcdx="riassunto">Racconto passo per passo di un intervento recente.</p>
+</article>
+<article class="scheda alza mcdx-notizia" data-mcdx="esempio">
+<div class="immagine"><img data-mcdx="immagine" src="immagini/scena-2.svg" alt="" width="800" height="600" loading="lazy"></div>
+<time class="etichetta" data-mcdx="data" datetime="2026-10-08">8 ottobre 2026</time>
+<h3><a data-mcdx="link" href="notizia.html"><span data-mcdx="titolo">Le domande che ci fate più spesso</span></a></h3>
+<p data-mcdx="riassunto">Le risposte brevi alle domande più comuni.</p>
+</article>
+</div>
+</div>
+</section>
+</main>
+<footer class="mcdx-piede">
+<div class="contenitore">
+<p>© 2026 La tua attività · P. IVA 00000000000</p>
+<ul>
+<li><a href="privacy.html">Privacy</a></li>
+<li><a href="cookie.html">Cookie</a></li>
+<li><a href="index.html#contatti">Contatti</a></li>
+</ul>
+</div>
+</footer>
+<script>document.addEventListener("click",function(e){var b=e.target.closest(".mcdx-menu-apri");if(!b)return;var h=b.closest("header");var a=h.classList.toggle("menu-aperto");b.setAttribute("aria-expanded",a?"true":"false")});</script>
+</body>
+</html>

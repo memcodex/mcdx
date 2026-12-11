@@ -1,0 +1,20 @@
+{
+ "_nome": "Italiano",
+ "_nota": "Lingua di partenza: i testi sono già in italiano nel codice. Restano qui i mesi e il formato delle date.",
+ "_mesi": [
+  "gennaio",
+  "febbraio",
+  "marzo",
+  "aprile",
+  "maggio",
+  "giugno",
+  "luglio",
+  "agosto",
+  "settembre",
+  "ottobre",
+  "novembre",
+  "dicembre"
+ ],
+ "_data": "{g} {mese} {a}",
+ "testi": {}
+}

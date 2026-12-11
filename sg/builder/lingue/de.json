@@ -1,0 +1,7 @@
+{
+ "mcdx-video-consent": "Das Video wird erst beim Abspielen von {servizio} geladen: {servizio} kann Cookies verwenden und Daten außerhalb der EU übertragen.",
+ "mcdx-video-watch": "Video ansehen",
+ "mcdx-video-empty": "Video auswählen",
+ "mcdx-video-pick": "Videodatei auswählen",
+ "mcdx-video-note": "Eine Videodatei der Website sendet keine Daten an Dritte. YouTube und Vimeo laden erst, wenn der Besucher auf Play drückt."
+}

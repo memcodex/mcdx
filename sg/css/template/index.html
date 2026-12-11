@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>La tua attività — sito di esempio MCDX Mood</title>
+<meta name="description" content="Sito di partenza fatto con MCDX Mood: ogni sezione è un mattone di MCDX Pages.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon.png" type="image/png" sizes="512x512">
+<link rel="apple-touch-icon" href="favicon.png">
+<link rel="stylesheet" href="mcdx.css">
+</head>
+<body>
+<header class="mcdx-testata-sito">
+<div class="contenitore">
+<a class="mcdx-marchio" href="index.html">la tua attività</a>
+<button class="mcdx-menu-apri" type="button" aria-expanded="false" aria-controls="menu-principale"><span class="mcdx-menu-righe"></span><span class="solo-lettori">Menu</span></button>
+<nav id="menu-principale" aria-label="Menu principale">
+<ul class="mcdx-menu">
+<li><a href="index.html" aria-current="page">Home</a></li>
+<li><a href="index.html#servizi">Servizi</a></li>
+<li><a href="index.html#chi-siamo">Chi siamo</a></li>
+<li><a href="notizie.html">Notizie</a></li>
+<li><a href="index.html#contatti">Contatti</a></li>
+</ul>
+</nav>
+</div>
+</header>
+<main>
+<section class="mcdx-hero con-immagine" data-mcdx-mattone="Testata con immagine">
+<div class="contenitore">
+<div class="pila">
+<span class="etichetta" data-mcdx-campo="Etichetta">Dal 1998 a Bologna</span>
+<h1 data-mcdx-campo="Titolo">Lavori fatti bene, spiegati con chiarezza</h1>
+<p data-mcdx-campo="Sottotitolo">Raccontate in due righe cosa fate e per chi. Questo testo, come ogni altro, si cambia dal pannello senza toccare la grafica.</p>
+<div class="fila">
+<a class="pulsante" href="index.html#contatti" data-mcdx-campo="Pulsante principale">Chiedi un preventivo</a>
+<a class="pulsante vuoto" href="index.html#servizi" data-mcdx-campo="Pulsante secondario">Vedi i servizi</a>
+</div>
+</div>
+<div class="immagine"><img src="immagini/scena-1.svg" data-mcdx-campo="Immagine" alt="Illustrazione di esempio" width="800" height="600"></div>
+</div>
+</section>
+
+<section class="sezione superficie mcdx-servizi" id="servizi" data-mcdx-mattone="Servizi">
+<div class="contenitore">
+<div class="titolo-sezione">
+<span class="etichetta" data-mcdx-campo="Etichetta">Servizi</span>
+<h2 data-mcdx-campo="Titolo">Cosa possiamo fare per te</h2>
+<p data-mcdx-campo="Introduzione">Tre servizi principali, ognuno con una frase che spiega il beneficio.</p>
+</div>
+<div class="griglia" data-mcdx-campo="Servizi">
+<article class="scheda alza" data-mcdx-voce="Servizio">
+<span class="icona" data-mcdx-campo="Numero o icona">01</span>
+<h3 data-mcdx-campo="Nome del servizio">Primo servizio</h3>
+<p data-mcdx-campo="Descrizione">Una descrizione breve e concreta: cosa ottiene il cliente e in quanto tempo.</p>
+<span class="prezzo" data-mcdx-campo="Prezzo">da 90 €</span>
+</article>
+<article class="scheda alza">
+<span class="icona">02</span>
+<h3>Secondo servizio</h3>
+<p>Spiegate il problema che risolvete, non solo l'attività che svolgete.</p>
+<span class="prezzo">da 150 €</span>
+</article>
+<article class="scheda alza">
+<span class="icona">03</span>
+<h3>Terzo servizio</h3>
+<p>Le schede si aggiungono, tolgono e riordinano dal pannello.</p>
+<span class="prezzo">su preventivo</span>
+</article>
+</div>
+</div>
+</section>
+
+<section class="sezione mcdx-chi-siamo" id="chi-siamo" data-mcdx-mattone="Testo e immagine">
+<div class="contenitore griglia-2">
+<div class="immagine"><img src="immagini/scena-2.svg" data-mcdx-campo="Immagine" alt="Illustrazione di esempio" width="800" height="600"></div>
+<div class="pila testo-lungo">
+<span class="etichetta" data-mcdx-campo="Etichetta">Chi siamo</span>
+<h2 data-mcdx-campo="Titolo">Una squadra piccola, attenta ai dettagli</h2>
+<p data-mcdx-elenco="Paragrafi" data-mcdx-voce="Paragrafo" data-mcdx-campo="Paragrafo">Qui va la vostra storia: da quanto lavorate, cosa vi distingue, perché un cliente dovrebbe scegliere voi. Tre o quattro frasi bastano.</p>
+<p>Un secondo paragrafo può raccontare il metodo di lavoro o le persone che incontrerà il cliente.</p>
+<div class="fila"><a class="pulsante vuoto" href="index.html#chi-siamo" data-mcdx-campo="Pulsante">La nostra storia</a></div>
+</div>
+</div>
+</section>
+
+<section class="sezione mcdx-numeri" data-mcdx-mattone="Numeri">
+<div class="contenitore">
+<div class="griglia" data-mcdx-campo="Numeri">
+<div class="mcdx-numero" data-mcdx-voce="Numero"><strong data-mcdx-campo="Numero">25</strong><span data-mcdx-campo="Descrizione">anni di lavoro</span></div>
+<div class="mcdx-numero"><strong>1.200</strong><span>clienti seguiti</span></div>
+<div class="mcdx-numero"><strong>48 h</strong><span>per un preventivo</span></div>
+<div class="mcdx-numero"><strong>4,9</strong><span>voto medio dei clienti</span></div>
+</div>
+</div>
+</section>
+
+<section class="sezione superficie mcdx-testimonianze" data-mcdx-mattone="Testimonianze">
+<div class="contenitore">
+<div class="titolo-sezione centro centro">
+<span class="etichetta" data-mcdx-campo="Etichetta">Dicono di noi</span>
+<h2 data-mcdx-campo="Titolo">Le parole dei clienti</h2>
+</div>
+<div class="griglia" data-mcdx-campo="Testimonianze">
+<figure class="mcdx-citazione" data-mcdx-voce="Testimonianza">
+<blockquote data-mcdx-campo="Citazione">«Precisi, puntuali e chiari sui costi. Li abbiamo consigliati a tutti.»</blockquote>
+<figcaption><img src="immagini/ritratto-1.svg" data-mcdx-campo="Foto" alt="" width="120" height="120"><div data-mcdx-campo="Nome e attività">Giulia Bianchi<span>Ristorante Da Giulia</span></div></figcaption>
+</figure>
+<figure class="mcdx-citazione">
+<blockquote>«Hanno risolto in un giorno un problema che ci portavamo dietro da mesi.»</blockquote>
+<figcaption><img src="immagini/ritratto-2.svg" alt="" width="120" height="120"><div>Marco Ferri<span>Studio Ferri</span></div></figcaption>
+</figure>
+<figure class="mcdx-citazione">
+<blockquote>«Sempre raggiungibili, anche dopo la consegna del lavoro.»</blockquote>
+<figcaption><img src="immagini/ritratto-3.svg" alt="" width="120" height="120"><div>Elena Conti<span>Conti Arredamenti</span></div></figcaption>
+</figure>
+</div>
+</div>
+</section>
+
+<section class="sezione mcdx-faq" data-mcdx-mattone="Domande frequenti">
+<div class="contenitore">
+<div class="titolo-sezione centro">
+<span class="etichetta" data-mcdx-campo="Etichetta">Domande frequenti</span>
+<h2 data-mcdx-campo="Titolo">Prima di contattarci</h2>
+</div>
+<div class="elenco" data-mcdx-campo="Domande">
+<details data-mcdx-voce="Domanda">
+<summary data-mcdx-campo="Domanda">Quanto costa un sopralluogo?</summary>
+<p data-mcdx-campo="Risposta">Scrivete qui la risposta. Le domande si aggiungono e si riordinano dal pannello; si aprono senza JavaScript.</p>
+</details>
+<details>
+<summary>In quali zone lavorate?</summary>
+<p>Una risposta breve e precisa evita molte telefonate.</p>
+</details>
+<details>
+<summary>Che tempi di intervento avete?</summary>
+<p>Indicate tempi realistici: i clienti apprezzano la chiarezza.</p>
+</details>
+</div>
+</div>
+</section>
+
+<section class="sezione superficie mcdx-contatti" id="contatti" data-mcdx-mattone="Contatti">
+<div class="contenitore griglia-2">
+<div class="pila-l">
+<div class="titolo-sezione">
+<span class="etichetta" data-mcdx-campo="Etichetta">Contatti</span>
+<h2 data-mcdx-campo="Titolo">Parliamone</h2>
+<p data-mcdx-campo="Introduzione">Rispondiamo entro un giorno lavorativo.</p>
+</div>
+<dl data-mcdx-campo="Recapiti">
+<div data-mcdx-voce="Recapito"><dt data-mcdx-campo="Tipo">Telefono</dt><dd><a href="tel:+390510000000" data-mcdx-campo="Recapito">051 000 0000</a></dd></div>
+<div><dt>Email</dt><dd><a href="mailto:info@example.it">info@example.it</a></dd></div>
+<div><dt data-mcdx-campo="Etichetta indirizzo">Indirizzo</dt><dd data-mcdx-campo="Indirizzo">Via Esempio 1, 40100 Bologna</dd></div>
+</dl>
+</div>
+<form data-mcdx="modulo:contatti">
+<label class="campo">Nome<input name="nome" autocomplete="name" required></label>
+<label class="campo">Email<input name="email" type="email" autocomplete="email" required></label>
+<label class="campo">Messaggio<textarea name="messaggio" rows="4" required></textarea></label>
+<button class="pulsante" type="submit">Invia</button>
+</form>
+</div>
+</section>
+
+<section class="sezione mcdx-ultime" data-mcdx-mattone="Ultime notizie">
+<div class="contenitore">
+<div class="titolo-sezione">
+<span class="etichetta" data-mcdx-campo="Etichetta">Notizie</span>
+<h2 data-mcdx-campo="Titolo">Dalle nostre notizie</h2>
+</div>
+<div class="griglia" data-mcdx="ultimi" data-mcdx-quanti="3">
+<article class="scheda alza mcdx-notizia" data-mcdx="articolo">
+<div class="immagine"><img data-mcdx="immagine" src="immagini/scena-1.svg" alt="" width="800" height="600" loading="lazy"></div>
+<time class="etichetta" data-mcdx="data" datetime="2026-11-12">12 novembre 2026</time>
+<h3><a data-mcdx="link" href="notizia.html"><span data-mcdx="titolo">Come scegliere il servizio giusto</span></a></h3>
+<p data-mcdx="riassunto">Tre domande da farsi prima di chiedere un preventivo.</p>
+</article>
+<article class="scheda alza mcdx-notizia" data-mcdx="esempio">
+<div class="immagine"><img data-mcdx="immagine" src="immagini/scena-2.svg" alt="" width="800" height="600" loading="lazy"></div>
+<time class="etichetta" data-mcdx="data" datetime="2026-11-03">3 novembre 2026</time>
+<h3><a data-mcdx="link" href="notizia.html"><span data-mcdx="titolo">Novità dell'inverno</span></a></h3>
+<p data-mcdx="riassunto">Orari, servizi e qualche consiglio per la stagione fredda.</p>
+</article>
+<article class="scheda alza mcdx-notizia" data-mcdx="esempio">
+<div class="immagine"><img data-mcdx="immagine" src="immagini/scena-1.svg" alt="" width="800" height="600" loading="lazy"></div>
+<time class="etichetta" data-mcdx="data" datetime="2026-10-20">20 ottobre 2026</time>
+<h3><a data-mcdx="link" href="notizia.html"><span data-mcdx="titolo">Dietro le quinte di un lavoro</span></a></h3>
+<p data-mcdx="riassunto">Racconto passo per passo di un intervento recente.</p>
+</article>
+</div>
+<div class="fila" style="margin-top: var(--spazio-6)"><a class="pulsante vuoto" href="notizie.html" data-mcdx-campo="Pulsante">Tutte le notizie</a></div>
+</div>
+</section>
+
+<section class="sezione scura mcdx-cta" data-mcdx-mattone="Invito all'azione">
+<div class="contenitore">
+<h2 data-mcdx-campo="Titolo">Pronti a iniziare?</h2>
+<p data-mcdx-campo="Testo">Una frase che toglie l'ultimo dubbio e un pulsante solo.</p>
+<a class="pulsante" href="index.html#contatti" data-mcdx-campo="Pulsante">Chiedi un preventivo</a>
+</div>
+</section>
+</main>
+<footer class="mcdx-piede">
+<div class="contenitore">
+<p>© 2026 La tua attività · P. IVA 00000000000</p>
+<ul>
+<li><a href="privacy.html">Privacy</a></li>
+<li><a href="cookie.html">Cookie</a></li>
+<li><a href="index.html#contatti">Contatti</a></li>
+</ul>
+</div>
+</footer>
+<script>document.addEventListener("click",function(e){var b=e.target.closest(".mcdx-menu-apri");if(!b)return;var h=b.closest("header");var a=h.classList.toggle("menu-aperto");b.setAttribute("aria-expanded",a?"true":"false")});</script>
+</body>
+</html>
