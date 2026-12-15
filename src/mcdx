@@ -6945,7 +6945,10 @@ PYEOF
       [[ -s "$AUTHELIA_NOTES" ]] || { echo "Nessuna notifica di Authelia."; return 0; }
       tail -n 40 "$AUTHELIA_NOTES" ;;
     status)
-      if [[ "${AUTHELIA:-0}" == 1 ]]; then echo "${D}: protetto da Authelia — ammessi: ${AUTHELIA_USERS//,/, }"
+      if [[ "${AUTHELIA:-0}" == 1 ]]; then
+        echo "${D}: protetto da Authelia ($([[ "${AUTHELIA_SCOPE:-}" == admin ]] && echo "solo amministrazione, sito pubblico aperto" || echo "sito intero")) — ammessi: ${AUTHELIA_USERS//,/, }"
+        echo "  Servizio Authelia: $(systemctl is-active authelia 2>/dev/null || echo "?")  ·  email: $([[ -f "$AUTHELIA_MAIL" ]] && echo "attive" || echo "non configurate (codici: mcdx access ${D} codes)")"
+        echo "  Ultimi accessi ed errori: mcdx access ${D} log  ·  sblocco dopo troppi tentativi: mcdx access ${D} unban [email]"
       elif [[ "${ACCESS:-0}" == 1 ]]; then echo "${D}: protetto da Cloudflare Access — ammessi: ${ACCESS_USERS//,/, }"
       else echo "${D}: non protetto da Access$([[ -f "$AUTH_FILE" ]] && echo " (password condivisa)")"; fi ;;
     *) die "Uso: mcdx access <dominio> on --users ... | users ... | off | status" ;;
