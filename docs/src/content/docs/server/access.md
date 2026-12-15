@@ -19,6 +19,21 @@ mcdx access cms.example.com off
 Authelia needs outgoing email: see [Email and forms](/server/email-forms/).
 People with several sites get a **Your sites** page after signing in.
 
+### One person on many sites (agencies)
+
+Each site has its own list: a person only enters the sites they are listed on, and Authelia blocks the others.
+To manage one person across many sites in a single command:
+
+```bash
+mcdx access user agency@example.com add cms-client1.example.com,cms-client2.example.com
+mcdx access user agency@example.com                     # which sites they can enter
+mcdx access user agency@example.com remove cms-client1.example.com
+mcdx access user agency@example.com remove --all        # out of every site
+```
+
+The **Your sites** list is grouped by main domain, because a login is valid for one domain:
+put an agency's CMSs under one working domain (e.g. `cms-<client>.agency.com`) and they get one login and one list.
+
 ## Cloudflare Access
 
 The same protection through Cloudflare Zero Trust (needs `mcdx tunnel setup`):

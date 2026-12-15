@@ -109,6 +109,7 @@ Replace `<domain>` with your site. Every option: `mcdx help` and `mcdx sites` on
 | --- | --- |
 | `mcdx access <domain> on --via authelia --users a,b` | CMS protected by Authelia (password + second factor) |
 | `mcdx access <domain> users <list>` | change who can enter |
+| `mcdx access user <email> add <sites>` · `remove <sites>\|--all` · `list` | one person (e.g. an agency) on many sites |
 | `mcdx access <domain> off` · `status` | remove protection / status |
 | `mcdx access <domain> on --users …` | Cloudflare Access instead of Authelia |
 | `mcdx auth <domain> on\|off` | simple password and noindex (staging) |

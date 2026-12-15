@@ -32,6 +32,8 @@
 #    mcdx access <dominio> on --users email1,email2,@dominio.it | users <elenco> | off | status
 #                                    accesso protetto da Cloudflare Access invece della password
 #    mcdx access <dominio> on --via authelia --users email1,email2   accesso al CMS con Authelia sul server
+#    mcdx access user <email> [list] | add sito1,sito2 | remove sito1,sito2|--all
+#                                    una persona (es. un'agenzia) su più siti con Authelia, in un comando
 #    mcdx access email brevo --login L --key K --from "Accesso <noreply@dominio>"   email di Authelia e benvenuto (test <email> | welcome <email> <sito> | off | status)
 #                                    (utente, password e secondo fattore; nessun servizio esterno) | codes
 #    mcdx cache <dominio> on [--ttl giorni]|off|purge|status
@@ -6655,8 +6657,75 @@ authelia_off() {  # sul sito caricato
   log "${D}: di nuovo protetto da password condivisa"
 }
 
+cmd_access_user() {  # mcdx access user <email> [list] | add <siti> | remove <siti>|--all
+  [[ $# -ge 1 ]] || die "Uso: mcdx access user <email> [list] | add sito1,sito2 | remove sito1,sito2|--all"
+  local e="${1,,}" op="${2:-list}" sel="${3:-}" f d lista cambiati=() saltati=()
+  [[ "$e" =~ ^[^@[:space:],]+@[a-z0-9-]+(\.[a-z0-9-]+)+$ ]] || die "Indirizzo email non valido: ${1}"
+  case "$op" in
+    list|status|"")
+      local trovati=0
+      for f in "$SITES_DIR"/*.conf; do
+        [[ -e "$f" ]] || continue
+        ( load_site "$(basename "$f" .conf)" >/dev/null 2>&1 || exit 1
+          [[ "${AUTHELIA:-0}" == 1 && ",${AUTHELIA_USERS}," == *",${e},"* ]] || exit 1
+          printf '  %-40s %s\n' "$D" "$([[ "${AUTHELIA_SCOPE:-}" == admin ]] && echo "solo amministrazione" || echo "sito intero")" ) && trovati=$((trovati+1))
+      done
+      (( trovati )) || echo "  ${e}: nessun sito con Authelia." >&2
+      return 0 ;;
+    add|remove) ;;
+    *) die "Uso: mcdx access user <email> [list] | add sito1,sito2 | remove sito1,sito2|--all" ;;
+  esac
+  [[ -n "$sel" ]] || die "Indica i siti: mcdx access user ${e} ${op} sito1,sito2$([[ "$op" == remove ]] && echo " (o --all)")"
+  local siti=()
+  if [[ "$op" == remove && "$sel" == --all ]]; then
+    for f in "$SITES_DIR"/*.conf; do [[ -e "$f" ]] && siti+=("$(basename "$f" .conf)"); done
+  else
+    IFS=',' read -ra siti <<< "${sel,,}"
+  fi
+  for d in "${siti[@]}"; do
+    d="${d//[[:space:]]/}"; [[ -n "$d" ]] || continue
+    if [[ "$sel" != --all ]]; then
+      [[ -f "${SITES_DIR}/${d}.conf" ]] || die "Sito '${d}' non gestito da mcdx."
+    fi
+    load_site "$d"
+    if [[ "${AUTHELIA:-0}" != 1 ]]; then
+      [[ "$sel" == --all ]] || saltati+=("${D}: senza Authelia (prima: mcdx access ${D} on --via authelia --users ${e})")
+      continue
+    fi
+    lista=",${AUTHELIA_USERS},"
+    if [[ "$op" == add ]]; then
+      [[ "$lista" == *",${e},"* ]] && continue
+      AUTHELIA_USERS="${AUTHELIA_USERS:+${AUTHELIA_USERS},}${e}"
+    else
+      [[ "$lista" == *",${e},"* ]] || continue
+      lista="${lista//,${e},/,}"; lista="${lista#,}"; lista="${lista%,}"
+      if [[ -z "$lista" ]]; then saltati+=("${D}: ${e} è l'unica persona ammessa (per togliere la protezione: mcdx access ${D} off)"); continue; fi
+      AUTHELIA_USERS="$lista"
+    fi
+    save_site; cambiati+=("$D")
+  done
+  local s; for s in "${saltati[@]}"; do warn "$s"; done
+  (( ${#cambiati[@]} )) || { log "${e}: nessuna modifica"; return 0; }
+  local nuovi=""
+  [[ "$op" == add ]] && nuovi="$(authelia_add_users "$e")"
+  authelia_render >/dev/null
+  if [[ "$op" == add ]]; then log "${e} ammesso su: ${cambiati[*]}"; else log "${e} tolto da: ${cambiati[*]}"; fi
+  if [[ -n "$nuovi" ]]; then
+    if [[ -f "$AUTHELIA_MAIL" ]]; then
+      if authelia_benvenuto "$e" "${cambiati[0]}"; then echo "  Email di benvenuto inviata a ${e}" >&2
+      else warn "Email di benvenuto a ${e} non inviata: mcdx access email welcome ${e} ${cambiati[0]}"; fi
+    else
+      echo "  Password iniziale (consegnala; potrà cambiarla con \"Password dimenticata\"):" >&2
+      sed 's/^/    /' <<<"$nuovi" >&2
+    fi
+  fi
+  [[ "$op" == add ]] && echo "  Dopo il login vede i suoi siti in https://<cms>/_mcdx/siti (una lista per dominio principale)." >&2
+  return 0
+}
+
 cmd_access() {
   [[ "${1:-}" == email ]] && { shift; cmd_access_email "$@"; return; }
+  [[ "${1:-}" == user ]] && { shift; cmd_access_user "$@"; return; }
   [[ $# -ge 2 ]] || die "Uso: mcdx access <dominio> on --users email1,email2 [--via cloudflare|authelia] [--admin: solo wp-admin, sito pubblico aperto] | users <elenco> | password <email> | log | unban [email] | off | status | codes  ·  mcdx access email brevo|tem|test|welcome|off|status"
   load_site "${1,,}"
   case "$2" in

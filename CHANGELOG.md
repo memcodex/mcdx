@@ -10,7 +10,8 @@ First public release of MCDX JAM Suite: MCDX Server, MCDX Sites and MCDX Pages.
 - `mcdx`: WordPress sites, several PHP versions, HTTPS, staging, clones and promotion, import from other hosts
   (`mcdx import`, MCDX Migrate plugin).
 - Access with Authelia on the server (password and second factor) or Cloudflare Access; single sign-on into
-  WordPress; «Your sites» page; automatic sleep of unused CMSs.
+  WordPress; «Your sites» page; automatic sleep of unused CMSs; `mcdx access user` to manage one person
+  (e.g. an agency) across many sites.
 - Encrypted restic backups to one or more S3 destinations, status per site in the WordPress dashboard,
   `mcdx recover` to rebuild a whole server, snapshots from WordPress.
 - WordPress updates on request with a backup first (`mcdx wp-update`); automatic updates off by default.
