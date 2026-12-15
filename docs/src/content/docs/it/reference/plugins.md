@@ -10,6 +10,7 @@ MCDX installa questi plugin da solo quando una funzione li richiede. Funzionano 
 | Plugin | A cosa serve | Licenza |
 | --- | --- | --- |
 | MCDX Authelia | accesso unico: chi entra con Authelia entra in WordPress | MIT |
+| MCDX Mail | email di WordPress tramite l'SMTP del server (`mcdx email wordpress`) | MIT |
 | Pubblicazione statica | pubblica la copia statica, pulsante «pubblica subito» | GPL-2.0-or-later |
 | Cache Cloudflare | svuota la cache quando un contenuto cambia | GPL-2.0-or-later |
 | Moduli | moduli di contatto, anche sulle copie statiche | GPL-2.0-or-later |

@@ -116,6 +116,7 @@ Replace `<domain>` with your site. Every option: `mcdx help` and `mcdx sites` on
 | `mcdx sleep <domain> on [--after 60]` · `off` · `status` | automatic sleep of unused CMSs |
 | `mcdx email smtp --host H --login L --key K --from "Name <noreply@domain>"` | server SMTP for Authelia and forms |
 | `mcdx email test <email>` | test sending |
+| `mcdx email wordpress on <domain>\|--all` · `status` | WordPress email through the server SMTP |
 
 ## Backups and server
 

@@ -91,6 +91,8 @@
 #    mcdx email smtp --host H [--port 587|465|2525] --login L --key K --from "Nome <noreply@dominio>"
 #                                    SMTP del server per Authelia e moduli: qualsiasi fornitore
 #                                    (scorciatoie: brevo, tem, ses --region); test <email> | status | off
+#    mcdx email wordpress on|off <dominio…>|--all | status
+#                                    email di WordPress (moduli, password, notifiche) tramite l'SMTP del server
 #    mcdx cloudflare setup|test|list|off
 #                                    ban fail2ban anche su Cloudflare (tutto l'account)
 #    mcdx cloudflare sealed on|off|status|update [--force]   (alias: lockdown)
@@ -6588,6 +6590,85 @@ Nessuna password è stata inviata per email. Se non aspettavi questo messaggio p
 TESTO
 }
 
+# ---- email di WordPress: servizio di posta locale (postfix, solo 127.0.0.1) che inoltra all'SMTP del server
+mail_relay_setup() {  # installa o aggiorna l'inoltro con i dati di mcdx email
+  [[ -f "$SMTP_CONF" ]] || die "Prima l'SMTP del server: mcdx email smtp --host H --login L --key K --from \"Nome <noreply@dominio>\""
+  local MAIL_HOST MAIL_PORT MAIL_LOGIN MAIL_KEY MAIL_FROM addr db
+  # shellcheck disable=SC1090
+  eval "$(. "$SMTP_CONF"; printf 'MAIL_HOST=%q MAIL_PORT=%q MAIL_LOGIN=%q MAIL_KEY=%q MAIL_FROM=%q' "$MAIL_HOST" "${MAIL_PORT:-587}" "$MAIL_LOGIN" "$MAIL_KEY" "$MAIL_FROM")"
+  addr="$(sed -nE 's/.*<([^>]+)>.*/\1/p' <<<"$MAIL_FROM")"; [[ -n "$addr" ]] || addr="${MAIL_FROM//[[:space:]]/}"
+  if ! command -v postfix >/dev/null 2>&1; then
+    log "Servizio di posta locale (postfix, solo dall'interno del server)"
+    echo "postfix postfix/main_mailer_type select No configuration" | debconf-set-selections
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq postfix libsasl2-modules >/dev/null || die "Installazione di postfix non riuscita."
+    [[ -f /etc/postfix/main.cf ]] || cp /usr/share/postfix/main.cf.debian /etc/postfix/main.cf 2>/dev/null || touch /etc/postfix/main.cf
+  fi
+  db="$(postconf -h default_database_type 2>/dev/null || echo hash)"
+  ( umask 077
+    printf '[%s]:%s %s:%s\n' "$MAIL_HOST" "$MAIL_PORT" "$MAIL_LOGIN" "$MAIL_KEY" > /etc/postfix/sasl_passwd
+    printf '/.+/ %s\n' "$addr" > /etc/postfix/mcdx_sender )
+  postmap "${db}:/etc/postfix/sasl_passwd"; chmod 600 /etc/postfix/sasl_passwd*
+  postconf -e "myhostname = $(hostname -f 2>/dev/null || hostname)" "inet_interfaces = loopback-only" "inet_protocols = all" \
+    "mydestination =" "mynetworks = 127.0.0.0/8 [::1]/128" "relayhost = [${MAIL_HOST}]:${MAIL_PORT}" \
+    "smtp_sasl_auth_enable = yes" "smtp_sasl_password_maps = ${db}:/etc/postfix/sasl_passwd" "smtp_sasl_security_options = noanonymous" \
+    "smtp_tls_security_level = encrypt" "smtp_tls_wrappermode = $([[ "$MAIL_PORT" == 465 ]] && echo yes || echo no)" \
+    "sender_canonical_maps = regexp:/etc/postfix/mcdx_sender" "local_transport = error:posta locale disattivata" \
+    "default_destination_rate_delay = 1s" "smtpd_recipient_limit = 50"
+  systemctl enable postfix >/dev/null 2>&1 || true
+  systemctl restart postfix || die "postfix non parte: journalctl -u postfix"
+}
+
+wp_mail_site() {  # $1 on|off sul sito caricato
+  [[ -f "${PUBLIC}/wp-config.php" ]] || return 1
+  local mu="${PUBLIC}/wp-content/mu-plugins" own
+  own="$(stat -c %U "${PUBLIC}/wp-config.php")"
+  if [[ "$1" == on ]]; then
+    [[ -d "$mu" ]] || { mkdir -p "$mu"; chown "${own}:www-data" "$mu"; chmod 2750 "$mu"; }
+    plugin_src mcdx-mail > "${mu}/mcdx-mail.php"
+    chown "${own}:www-data" "${mu}/mcdx-mail.php" 2>/dev/null || true; chmod 640 "${mu}/mcdx-mail.php"
+  else
+    rm -f "${mu}/mcdx-mail.php"
+  fi
+}
+
+cmd_email_wordpress() {  # mcdx email wordpress on|off <dominio…>|--all | status
+  local op="${1:-status}"; shift || true
+  local siti=() f d n=0
+  if [[ "${1:-}" == --all ]]; then
+    for f in "$SITES_DIR"/*.conf; do [[ -e "$f" ]] && siti+=("$(basename "$f" .conf)"); done
+  else
+    siti=("$@")
+  fi
+  case "$op" in
+    on)
+      (( ${#siti[@]} )) || die "Uso: mcdx email wordpress on <dominio…> | --all"
+      mail_relay_setup
+      for d in "${siti[@]}"; do
+        load_site "${d,,}"
+        if wp_mail_site on; then n=$((n+1)); echo "  ${D}: email di WordPress tramite l'SMTP del server" >&2
+        elif [[ "${1:-}" != --all ]]; then warn "${D}: non è un sito WordPress"; fi
+      done
+      log "Email di WordPress attive su ${n} sito/i"
+      echo "  Prova: dal sito, «Password dimenticata» o un invio del modulo; registro: journalctl -u postfix -n 30" >&2 ;;
+    off)
+      (( ${#siti[@]} )) || die "Uso: mcdx email wordpress off <dominio…> | --all"
+      for d in "${siti[@]}"; do load_site "${d,,}"; wp_mail_site off && n=$((n+1)); done
+      log "Email di WordPress tolte da ${n} sito/i (il servizio di posta locale resta per gli altri)" ;;
+    status)
+      if command -v postfix >/dev/null 2>&1; then
+        echo "Posta locale: $(systemctl is-active postfix 2>/dev/null) · inoltro a $(postconf -h relayhost 2>/dev/null)"
+        echo "In coda: $(postqueue -p 2>/dev/null | tail -1)"
+      else echo "Posta locale: non installata (mcdx email wordpress on <dominio>)"; fi
+      for f in "$SITES_DIR"/*.conf; do
+        [[ -e "$f" ]] || continue
+        ( load_site "$(basename "$f" .conf)" >/dev/null 2>&1 || exit 0
+          [[ -f "${PUBLIC}/wp-config.php" ]] || exit 0
+          printf '  %-40s %s\n' "$D" "$([[ -f "${PUBLIC}/wp-content/mu-plugins/mcdx-mail.php" ]] && echo "SMTP del server" || echo "non attivo (WordPress non invia)")" )
+      done ;;
+    *) die "Uso: mcdx email wordpress on|off <dominio…>|--all | status" ;;
+  esac
+}
+
 cmd_access_email() {  # mcdx email smtp|brevo|tem|ses|off|status|test …: SMTP del server (Authelia, benvenuti, moduli)
   local via="${1:-status}"; shift || true
   case "$via" in
@@ -6623,10 +6704,13 @@ cmd_access_email() {  # mcdx email smtp|brevo|tem|ses|off|status|test …: SMTP 
       ( umask 077; [[ "$port" =~ ^[0-9]+$ ]] || die "Porta non valida: ${port}"
       printf 'MAIL_VIA=%q\nMAIL_HOST=%q\nMAIL_PORT=%q\nMAIL_LOGIN=%q\nMAIL_KEY=%q\nMAIL_FROM=%q\n' "$via" "$host" "$port" "$login" "$key" "$from" > "$AUTHELIA_MAIL" )
       if command -v authelia >/dev/null 2>&1; then authelia_render >/dev/null; fi
+      command -v postfix >/dev/null 2>&1 && mail_relay_setup   # email di WordPress: stesso fornitore
       log "Email del server inviate con ${via} (${host}:${port}) da ${from}"
       echo "  Prova: mcdx email test tu@example.com" >&2 ;;
+    wordpress|wp) cmd_email_wordpress "$@" ;;
     off)
       rm -f "$AUTHELIA_MAIL"
+      command -v postfix >/dev/null 2>&1 && { systemctl stop postfix 2>/dev/null || true; warn "Email di WordPress ferme (servizio di posta locale spento)."; }
       if command -v authelia >/dev/null 2>&1; then authelia_render >/dev/null; fi
       log "Email di accesso disattivate: i codici tornano in ${AUTHELIA_NOTES}" ;;
     test)
@@ -6645,7 +6729,7 @@ cmd_access_email() {  # mcdx email smtp|brevo|tem|ses|off|status|test …: SMTP 
         # shellcheck disable=SC1090
         ( . "$AUTHELIA_MAIL"; echo "Email di accesso: ${MAIL_VIA} (${MAIL_HOST}:${MAIL_PORT:-587}) da ${MAIL_FROM}" )
       else echo "Email di accesso: non configurate (codici in ${AUTHELIA_NOTES})"; fi ;;
-    *) die "Uso: mcdx email smtp --host H [--port P] --login L --key K --from \"Nome <noreply@dominio>\" | brevo|tem|ses --login L --key K --from … | test <email> | welcome <email> <sito> | off | status" ;;
+    *) die "Uso: mcdx email smtp --host H [--port P] --login L --key K --from \"Nome <noreply@dominio>\" | brevo|tem|ses --login L --key K --from … | test <email> | welcome <email> <sito> | wordpress on|off <dominio>|--all | off | status" ;;
   esac
 }
 

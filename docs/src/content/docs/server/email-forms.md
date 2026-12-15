@@ -16,6 +16,20 @@ mcdx email test you@example.com
 
 Shortcuts: `brevo`, `tem` (Scaleway), `ses --region`.
 
+### WordPress email
+
+The server has no mail service of its own, so WordPress (password resets, notifications, form plugins)
+sends nothing until you turn this on:
+
+```bash
+mcdx email wordpress on example.com       # or --all for every WordPress site
+mcdx email wordpress status
+```
+
+WordPress hands its email to a local relay (reachable only from the server), which forwards it to the SMTP
+above. The credentials stay with the server: neither WordPress nor its database sees them.
+The sender becomes the verified address; whoever wrote (a form visitor) is kept as **Reply-To**.
+
 ## Contact forms
 
 Forms work on static copies too. The **Moduli** plugin adds the shortcode `[mcdx_form id="contatti"]`,

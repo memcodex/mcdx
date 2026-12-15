@@ -16,6 +16,20 @@ mcdx email test tu@esempio.it
 
 Scorciatoie: `brevo`, `tem` (Scaleway), `ses --region`.
 
+### Email di WordPress
+
+Il server non ha un servizio di posta proprio: WordPress (recupero password, notifiche, plugin di moduli)
+non invia nulla finché non lo attivi:
+
+```bash
+mcdx email wordpress on esempio.it        # o --all per tutti i siti WordPress
+mcdx email wordpress status
+```
+
+WordPress consegna le email a un servizio locale (raggiungibile solo dal server) che le inoltra all'SMTP
+qui sopra. Le credenziali restano al server: né WordPress né il database le vedono.
+Il mittente diventa l'indirizzo verificato; chi ha scritto (il visitatore di un modulo) resta come **Rispondi a**.
+
 ## Moduli di contatto
 
 I moduli funzionano anche sulle copie statiche. Il plugin **Moduli** aggiunge lo shortcode `[mcdx_form id="contatti"]`,
