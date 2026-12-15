@@ -6613,7 +6613,9 @@ mail_relay_setup() {  # installa o aggiorna l'inoltro con i dati di mcdx email
     "smtp_sasl_auth_enable = yes" "smtp_sasl_password_maps = ${db}:/etc/postfix/sasl_passwd" "smtp_sasl_security_options = noanonymous" \
     "smtp_tls_security_level = encrypt" "smtp_tls_wrappermode = $([[ "$MAIL_PORT" == 465 ]] && echo yes || echo no)" \
     "sender_canonical_maps = regexp:/etc/postfix/mcdx_sender" "local_transport = error:posta locale disattivata" \
-    "default_destination_rate_delay = 1s" "smtpd_recipient_limit = 50"
+    "default_destination_rate_delay = ${MAIL_RATE_DELAY:-2s}" "smtpd_recipient_limit = 50" \
+    "smtpd_client_event_limit_exceptions =" "anvil_rate_time_unit = 3600s" \
+    "smtpd_client_message_rate_limit = ${MAIL_HOURLY_LIMIT:-200}" "smtpd_client_recipient_rate_limit = $(( ${MAIL_HOURLY_LIMIT:-200} * 3 ))"
   systemctl enable postfix >/dev/null 2>&1 || true
   systemctl restart postfix || die "postfix non parte: journalctl -u postfix"
 }
@@ -6657,7 +6659,10 @@ cmd_email_wordpress() {  # mcdx email wordpress on|off <dominio…>|--all | stat
     status)
       if command -v postfix >/dev/null 2>&1; then
         echo "Posta locale: $(systemctl is-active postfix 2>/dev/null) · inoltro a $(postconf -h relayhost 2>/dev/null)"
+        echo "Limiti: al massimo $(postconf -h smtpd_client_message_rate_limit) email all'ora da tutto il server, una ogni $(postconf -h default_destination_rate_delay) in uscita (MAIL_HOURLY_LIMIT, MAIL_RATE_DELAY in mcdx.conf)"
         echo "In coda: $(postqueue -p 2>/dev/null | tail -1)"
+        local rif; rif="$(journalctl -u postfix --since -1h 2>/dev/null | grep -c 'Message delivery request rate limit exceeded' || true)"
+        [[ "${rif:-0}" -gt 0 ]] && warn "Nell'ultima ora ${rif} email rifiutate per superamento del limite: un sito potrebbe inviare spam (journalctl -u postfix)"
       else echo "Posta locale: non installata (mcdx email wordpress on <dominio>)"; fi
       for f in "$SITES_DIR"/*.conf; do
         [[ -e "$f" ]] || continue

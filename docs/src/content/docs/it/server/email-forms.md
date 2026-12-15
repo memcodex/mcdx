@@ -30,6 +30,10 @@ WordPress consegna le email a un servizio locale (raggiungibile solo dal server)
 qui sopra. Le credenziali restano al server: né WordPress né il database le vedono.
 Il mittente diventa l'indirizzo verificato; chi ha scritto (il visitatore di un modulo) resta come **Rispondi a**.
 
+Contro un sito compromesso che manda spam, l'inoltro accetta al massimo 200 email all'ora da tutto il server
+e ne invia una ogni 2 secondi; oltre, WordPress riceve un errore e `status` ti avvisa.
+I limiti si cambiano con `MAIL_HOURLY_LIMIT` e `MAIL_RATE_DELAY` in `/etc/mcdx/mcdx.conf`, poi di nuovo `on`.
+
 ## Moduli di contatto
 
 I moduli funzionano anche sulle copie statiche. Il plugin **Moduli** aggiunge lo shortcode `[mcdx_form id="contatti"]`,

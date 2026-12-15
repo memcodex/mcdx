@@ -30,6 +30,10 @@ WordPress hands its email to a local relay (reachable only from the server), whi
 above. The credentials stay with the server: neither WordPress nor its database sees them.
 The sender becomes the verified address; whoever wrote (a form visitor) is kept as **Reply-To**.
 
+Against a compromised site sending spam, the relay accepts at most 200 email an hour from the whole server
+and sends one every 2 seconds; beyond that, WordPress gets an error and `status` warns you.
+Change the limits with `MAIL_HOURLY_LIMIT` and `MAIL_RATE_DELAY` in `/etc/mcdx/mcdx.conf`, then run `on` again.
+
 ## Contact forms
 
 Forms work on static copies too. The **Moduli** plugin adds the shortcode `[mcdx_form id="contatti"]`,
