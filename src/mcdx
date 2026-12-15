@@ -1764,7 +1764,7 @@ print("\t".join([m["archive"], m["database"], m.get("delete_url", ""), m["home"]
 cmd_import() {
   [[ $# -ge 1 ]] || die "Uso: mcdx import <dominio> --from URL-esportazione | --ssh utente@host:/percorso | --ftp ftp://utente@host/percorso | --archive file.zip [--db dump.sql] [opzioni]"
   local dom="${1,,}"; shift
-  local ssh_src="" ftp_src="" arch_src="" db_src="" yes=0 create_opts=() from_src="" keep_export=0 php_given=0
+  local ssh_src="" ftp_src="" arch_src="" db_src="" yes=0 create_opts=() from_src="" keep_export=0 php_given=0 php_want=""
   IMPORT_DELETE=""; IMPORT_PHP_SRC=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -1775,7 +1775,7 @@ cmd_import() {
       --archive) arch_src="${2:-}"; shift ;;
       --db)      db_src="${2:-}"; shift ;;
       --yes)     yes=1 ;;
-      --php)     validate_php "${2:-}"; create_opts+=(--php "$2"); php_given=1; shift ;;
+      --php)     validate_php "${2:-}"; create_opts+=(--php "$2"); php_given=1; php_want="$2"; shift ;;
       --email)   create_opts+=(--email "${2:-}"); shift ;;
       --no-ssl|--no-www|--www) create_opts+=("$1") ;;
       *) die "Opzione sconosciuta: $1" ;;
@@ -1809,6 +1809,9 @@ cmd_import() {
     [[ -n "$DB_NAME" ]] && mysqldump --single-transaction --routines --triggers "$DB_NAME" > "${ptmp}/database.sql"
     tar_live czf "$pre" -C /var/www "$D" -C "$ptmp" . ; rm -rf "$ptmp"; chmod 600 "$pre"
     log "Archivio dello stato attuale: ${pre}"
+    if [[ $php_given == 1 && "$PHP_VER" != "$php_want" ]]; then   # sito già esistente: --php cambia la versione
+      cmd_php "$D" "$php_want"; load_site "$dom"
+    fi
   else
     log "Creazione di ${dom}"
     cmd_create "$dom" "${create_opts[@]}" >/dev/null
