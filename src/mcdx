@@ -2607,12 +2607,13 @@ cmd_bleemeo_urls() {
   local f n=0
   for f in "$SITES_DIR"/*.conf; do
     (
-      TYPE=php; CMS=""; STATIC_SITE=""; ACCESS=0; STATUS=active
+      TYPE=php; CMS=""; STATIC_SITE=""; ACCESS=0; AUTHELIA=0; AUTHELIA_SCOPE=""; STATUS=active
       # shellcheck disable=SC1090
       source "$f"
       [[ "$STATUS" == active ]] || exit 1          # sospesi e in pausa: non si controllano
       [[ "$TYPE" == editor || -n "${STATIC_SITE:-}" ]] && exit 1   # CMS dietro Access: si controlla il sito pubblico
       [[ "${ACCESS:-0}" == 1 ]] && exit 1
+      [[ "${AUTHELIA:-0}" == 1 && "${AUTHELIA_SCOPE:-}" != admin ]] && exit 1   # tutto dietro Authelia: risponderebbe il login
       local proto=http; has_cert && proto=https
       echo "${proto}://${D}/"
     ) && n=$((n + 1))
@@ -2620,7 +2621,7 @@ cmd_bleemeo_urls() {
   (( n > 0 )) || { echo "Nessun sito pubblico da controllare." >&2; return 0; }
   echo "" >&2
   echo "Aggiungili in Bleemeo come controlli remoti (Monitor → Aggiungi un monitor, uno per indirizzo)." >&2
-  echo "Non serve installare l'agente sul server; i CMS dietro Access e i siti sospesi sono esclusi." >&2
+  echo "Non serve installare l'agente sul server; i CMS protetti (Access, Authelia) e i siti sospesi sono esclusi." >&2
 }
 
 cmd_bleemeo() {
