@@ -91,7 +91,7 @@
 #    mcdx email smtp --host H [--port 587|465|2525] --login L --key K --from "Nome <noreply@dominio>"
 #                                    SMTP del server per Authelia e moduli: qualsiasi fornitore
 #                                    (scorciatoie: brevo, tem, ses --region); test <email> | status | off
-#    mcdx email wordpress on|off <dominio…>|--all | status
+#    mcdx email wordpress on|off <dominio…>|--all | from <dominio> <indirizzo>|off | status
 #                                    email di WordPress (moduli, password, notifiche) tramite l'SMTP del server
 #    mcdx cloudflare setup|test|list|off
 #                                    ban fail2ban anche su Cloudflare (tutto l'account)
@@ -6591,6 +6591,8 @@ TESTO
 }
 
 # ---- email di WordPress: servizio di posta locale (postfix, solo 127.0.0.1) che inoltra all'SMTP del server
+MAIL_SENDERS="${CONF_DIR}/mail-senders"   # mittente proprio per sito: «dominio indirizzo» (mcdx email wordpress from)
+mail_sender_of() { [[ -f "$MAIL_SENDERS" ]] && awk -v d="$1" '$1==d {print $2; exit}' "$MAIL_SENDERS"; }
 mail_relay_setup() {  # installa o aggiorna l'inoltro con i dati di mcdx email
   [[ -f "$SMTP_CONF" ]] || die "Prima l'SMTP del server: mcdx email smtp --host H --login L --key K --from \"Nome <noreply@dominio>\""
   local MAIL_HOST MAIL_PORT MAIL_LOGIN MAIL_KEY MAIL_FROM addr db
@@ -6606,7 +6608,9 @@ mail_relay_setup() {  # installa o aggiorna l'inoltro con i dati di mcdx email
   db="$(postconf -h default_database_type 2>/dev/null || echo hash)"
   ( umask 077
     printf '[%s]:%s %s:%s\n' "$MAIL_HOST" "$MAIL_PORT" "$MAIL_LOGIN" "$MAIL_KEY" > /etc/postfix/sasl_passwd
-    printf '/.+/ %s\n' "$addr" > /etc/postfix/mcdx_sender )
+    { # mittenti propri dei siti: restano come sono; tutti gli altri diventano quello del server
+      [[ -f "$MAIL_SENDERS" ]] && awk '{a=$2; gsub(/[.+]/, "\\\\&", a); printf "/^%s$/ %s\n", a, $2}' "$MAIL_SENDERS"
+      printf '/.+/ %s\n' "$addr"; } > /etc/postfix/mcdx_sender )
   postmap "${db}:/etc/postfix/sasl_passwd"; chmod 600 /etc/postfix/sasl_passwd*
   postconf -e "myhostname = $(hostname -f 2>/dev/null || hostname)" "inet_interfaces = loopback-only" "inet_protocols = all" \
     "mydestination =" "mynetworks = 127.0.0.0/8 [::1]/128" "relayhost = [${MAIL_HOST}]:${MAIL_PORT}" \
@@ -6626,7 +6630,9 @@ wp_mail_site() {  # $1 on|off sul sito caricato
   own="$(stat -c %U "${PUBLIC}/wp-config.php")"
   if [[ "$1" == on ]]; then
     [[ -d "$mu" ]] || { mkdir -p "$mu"; chown "${own}:www-data" "$mu"; chmod 2750 "$mu"; }
-    plugin_src mcdx-mail > "${mu}/mcdx-mail.php"
+    local da; da="$(mail_sender_of "$D")"
+    plugin_src mcdx-mail | if [[ -n "$da" ]]; then
+      sed "s|^if (!defined('ABSPATH')) exit;|&\ndefine('MCDX_MAIL_FROM', '${da}');   // mcdx email wordpress from|"; else cat; fi > "${mu}/mcdx-mail.php"
     chown "${own}:www-data" "${mu}/mcdx-mail.php" 2>/dev/null || true; chmod 640 "${mu}/mcdx-mail.php"
   else
     rm -f "${mu}/mcdx-mail.php"
@@ -6652,6 +6658,22 @@ cmd_email_wordpress() {  # mcdx email wordpress on|off <dominio…>|--all | stat
       done
       log "Email di WordPress attive su ${n} sito/i"
       echo "  Prova: dal sito, «Password dimenticata» o un invio del modulo; registro: journalctl -u postfix -n 30" >&2 ;;
+    from)   # mcdx email wordpress from <dominio> <indirizzo>|off
+      local dom="${1:-}" addr="${2:-}"
+      [[ -n "$dom" && -n "$addr" ]] || die "Uso: mcdx email wordpress from <dominio> noreply@dominio-verificato | off"
+      load_site "${dom,,}"
+      touch "$MAIL_SENDERS"; chmod 600 "$MAIL_SENDERS"
+      awk -v d="$D" '$1!=d' "$MAIL_SENDERS" > "${MAIL_SENDERS}.new"
+      if [[ "$addr" != off ]]; then
+        addr="${addr,,}"
+        [[ "$addr" =~ ^[a-z0-9._+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$ ]] || die "Indirizzo non valido: ${addr}"
+        echo "${D} ${addr}" >> "${MAIL_SENDERS}.new"
+      fi
+      mv "${MAIL_SENDERS}.new" "$MAIL_SENDERS"
+      mail_relay_setup
+      wp_mail_site on || die "${D}: non è un sito WordPress"
+      if [[ "$addr" == off ]]; then log "${D}: di nuovo il mittente del server"
+      else log "${D}: email di WordPress da ${addr}"; echo "  Il dominio deve essere verificato presso il fornitore SMTP (DKIM, SPF), altrimenti le email vengono rifiutate." >&2; fi ;;
     off)
       (( ${#siti[@]} )) || die "Uso: mcdx email wordpress off <dominio…> | --all"
       for d in "${siti[@]}"; do load_site "${d,,}"; wp_mail_site off && n=$((n+1)); done
@@ -6668,9 +6690,9 @@ cmd_email_wordpress() {  # mcdx email wordpress on|off <dominio…>|--all | stat
         [[ -e "$f" ]] || continue
         ( load_site "$(basename "$f" .conf)" >/dev/null 2>&1 || exit 0
           [[ -f "${PUBLIC}/wp-config.php" ]] || exit 0
-          printf '  %-40s %s\n' "$D" "$([[ -f "${PUBLIC}/wp-content/mu-plugins/mcdx-mail.php" ]] && echo "SMTP del server" || echo "non attivo (WordPress non invia)")" )
+          printf '  %-40s %s\n' "$D" "$([[ -f "${PUBLIC}/wp-content/mu-plugins/mcdx-mail.php" ]] && echo "SMTP del server, da $(mail_sender_of "$D" | grep . || echo "mittente del server")" || echo "non attivo (WordPress non invia)")" )
       done ;;
-    *) die "Uso: mcdx email wordpress on|off <dominio…>|--all | status" ;;
+    *) die "Uso: mcdx email wordpress on|off <dominio…>|--all | from <dominio> <indirizzo>|off | status" ;;
   esac
 }
 
