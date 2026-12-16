@@ -33,6 +33,8 @@
 #                                    accesso protetto da Cloudflare Access invece della password
 #    mcdx access <dominio> on --via authelia --users email1,email2   accesso al CMS con Authelia sul server
 #    mcdx access user <email> [list] | add sito1,sito2 | remove sito1,sito2|--all
+#    mcdx access brand [<dominio>] --logo f.png --favicon f.ico [--theme light|dark|grey|auto] | --reset | status
+#                                    aspetto del login di Authelia (per sito: white label)
 #                                    una persona (es. un'agenzia) su più siti con Authelia, in un comando
 #    mcdx access email brevo --login L --key K --from "Accesso <noreply@dominio>"   email di Authelia e benvenuto (test <email> | welcome <email> <sito> | off | status)
 #                                    (utente, password e secondo fattore; nessun servizio esterno) | codes
@@ -588,6 +590,7 @@ EOF
     # Protetto da Authelia (mcdx access --via authelia): utente, password e secondo fattore, tutto sul server.
     # Il server stesso (copia statica, cron) entra senza login.
     large_client_header_buffers 4 32k;   # cookie grandi (WooCommerce, page builder): niente 400/431
+$(brand_nginx)
     proxy_buffer_size 32k;
     proxy_buffers 8 32k;
     location ^~ /authelia {
@@ -6348,7 +6351,7 @@ authelia_render() {  # configurazione e utenti da tutti i siti con AUTHELIA=1; r
     tem_project="$(. "$FORMS_CONF"; echo "${TEM_PROJECT:-}")"
   fi
   mkdir -p /etc/authelia /var/lib/authelia
-  python3 - "$lines" "$AUTHELIA_SECRETS" "$AUTHELIA_DB" "$AUTHELIA_CONF" "$AUTHELIA_USERS_FILE" "$AUTHELIA_PORT" \
+  MCDX_AE_THEME="$(brand_theme)" MCDX_AE_ASSETS="$(brand_assets_dir)" python3 - "$lines" "$AUTHELIA_SECRETS" "$AUTHELIA_DB" "$AUTHELIA_CONF" "$AUTHELIA_USERS_FILE" "$AUTHELIA_PORT" \
            "$tem_key" "$tem_project" "$from" "$AUTHELIA_NOTES" "$smtp_host" "$smtp_port" "$AUTHELIA_PORTALE" <<'PYEOF'
 import html, json, os, re, shutil, sys
 lines, secf, dbf, conf, usersf, port, tkey, tproj, frm, notes, shost, sport, portale = sys.argv[1:14]
@@ -6377,8 +6380,13 @@ def parent(d):
 cookies = {}
 for d in sorted(sites):
     cookies.setdefault(parent(d), d)          # il primo CMS del dominio ospita il portale per quel cookie
-out = ["# Gestito da mcdx (mcdx access --via authelia): non modificare a mano", "theme: 'auto'",
-       "server:", "  address: 'tcp://127.0.0.1:%s/authelia'" % port,
+out = ["# Gestito da mcdx (mcdx access --via authelia): non modificare a mano",
+       "theme: '%s'" % (os.environ.get("MCDX_AE_THEME") or "auto"),
+       "server:", "  address: 'tcp://127.0.0.1:%s/authelia'" % port]
+if os.environ.get("MCDX_AE_ASSETS"):   # mcdx access brand: logo e favicon del server
+    out += ["  asset_path: '%s'" % os.environ["MCDX_AE_ASSETS"]]
+out += [
+
        # cookie grandi (WooCommerce, page builder, analytics sul dominio principale): con i 4 KB predefiniti
        # Authelia risponde «431 Request Header Fields Too Large»
        "  buffers:", "    read: 65536", "    write: 65536",
@@ -6778,6 +6786,66 @@ authelia_off() {  # sul sito caricato
   log "${D}: di nuovo protetto da password condivisa"
 }
 
+# ---- aspetto del login di Authelia: logo, favicon e tema del server; logo e favicon diversi per sito (white label)
+BRAND_DIR=/usr/local/share/mcdx/brand   # leggibile da nginx e da Authelia (niente segreti)
+brand_theme() { local t; t="$(cat "${BRAND_DIR}/theme" 2>/dev/null)"; echo "${t:-auto}"; }
+brand_assets_dir() { [[ -f "${BRAND_DIR}/default/logo.png" || -f "${BRAND_DIR}/default/favicon.ico" ]] && echo "${BRAND_DIR}/default"; true; }
+brand_nginx() {  # righe del vhost per il logo del sito caricato (se ne ha uno suo)
+  local d="${BRAND_DIR}/sites/${D}"
+  [[ -f "${d}/logo.png" ]] && echo "    location = /authelia/static/media/logo.png { alias ${d}/logo.png; add_header Cache-Control \"no-cache\"; }"
+  [[ -f "${d}/favicon.ico" ]] && echo "    location = /authelia/favicon.ico { alias ${d}/favicon.ico; add_header Cache-Control \"no-cache\"; }"
+  true
+}
+brand_copy() {  # $1 sorgente $2 destinazione $3 tipo (png|ico)
+  [[ -f "$1" ]] || die "File non trovato: $1 (copialo prima sul server, es. con scp -O)"
+  case "$3" in
+    png) head -c 8 "$1" | od -An -tx1 | tr -d ' \n' | grep -q '^89504e470d0a1a0a$' || die "$1 non è un PNG." ;;
+    ico) head -c 4 "$1" | od -An -tx1 | tr -d ' \n' | grep -q '^00000100$' || die "$1 non è un file .ico." ;;
+  esac
+  install -D -m 644 "$1" "$2"
+}
+cmd_access_brand() {  # mcdx access brand [<dominio>] --logo f.png --favicon f.ico [--theme light|dark|grey|auto] | --reset | status
+  local dom="" logo="" fav="" theme="" reset=0
+  if [[ "${1:-}" == status || $# -eq 0 ]]; then
+    echo "Tema: $(brand_theme)"
+    echo "Server: logo $([[ -f ${BRAND_DIR}/default/logo.png ]] && echo personalizzato || echo Authelia) · favicon $([[ -f ${BRAND_DIR}/default/favicon.ico ]] && echo personalizzata || echo Authelia)"
+    local s; for s in "${BRAND_DIR}"/sites/*/; do [[ -d "$s" ]] && echo "  $(basename "$s"): logo e favicon propri"; done
+    return 0
+  fi
+  [[ "$1" != -* ]] && { dom="${1,,}"; shift; }
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --logo) logo="${2:-}"; shift ;;
+      --favicon) fav="${2:-}"; shift ;;
+      --theme) theme="${2:-}"; shift; [[ "$theme" =~ ^(light|dark|grey|auto)$ ]] || die "Tema: light, dark, grey o auto." ;;
+      --reset) reset=1 ;;
+      *) die "Opzione sconosciuta: $1" ;;
+    esac
+    shift
+  done
+  if [[ -n "$dom" ]]; then
+    load_site "$dom"
+    [[ -n "$theme" ]] && die "Il tema vale per tutto il server: mcdx access brand --theme ${theme}"
+    local dst="${BRAND_DIR}/sites/${D}"
+    if [[ $reset == 1 ]]; then rm -rf "$dst"; else
+      [[ -n "$logo$fav" ]] || die "Uso: mcdx access brand ${D} --logo logo.png [--favicon favicon.ico] | --reset"
+      [[ -n "$logo" ]] && brand_copy "$logo" "${dst}/logo.png" png
+      [[ -n "$fav" ]] && brand_copy "$fav" "${dst}/favicon.ico" ico
+    fi
+    write_vhost active; reload_web
+    log "${D}: $([[ $reset == 1 ]] && echo "login con il logo del server" || echo "login con logo proprio")"
+  else
+    if [[ $reset == 1 ]]; then rm -rf "${BRAND_DIR}/default" "${BRAND_DIR}/theme"; fi
+    [[ -n "$logo" ]] && brand_copy "$logo" "${BRAND_DIR}/default/logo.png" png
+    [[ -n "$fav" ]] && brand_copy "$fav" "${BRAND_DIR}/default/favicon.ico" ico
+    [[ -n "$theme" ]] && { install -d -m 755 "$BRAND_DIR"; echo "$theme" > "${BRAND_DIR}/theme"; chmod 644 "${BRAND_DIR}/theme"; }
+    [[ $reset == 1 || -n "$logo$fav$theme" ]] || die "Uso: mcdx access brand --logo logo.png --favicon favicon.ico --theme light | --reset | status"
+    command -v authelia >/dev/null 2>&1 && authelia_render >/dev/null
+    log "Aspetto del login aggiornato (tema: $(brand_theme))"
+  fi
+  echo "  Se il browser mostra ancora il vecchio logo: ricarica con Ctrl+F5." >&2
+}
+
 cmd_access_user() {  # mcdx access user <email> [list] | add <siti> | remove <siti>|--all
   [[ $# -ge 1 ]] || die "Uso: mcdx access user <email> [list] | add sito1,sito2 | remove sito1,sito2|--all"
   local e="${1,,}" op="${2:-list}" sel="${3:-}" f d lista cambiati=() saltati=()
@@ -6847,6 +6915,7 @@ cmd_access_user() {  # mcdx access user <email> [list] | add <siti> | remove <si
 cmd_access() {
   [[ "${1:-}" == email ]] && { shift; cmd_access_email "$@"; return; }
   [[ "${1:-}" == user ]] && { shift; cmd_access_user "$@"; return; }
+  [[ "${1:-}" == brand ]] && { shift; cmd_access_brand "$@"; return; }
   [[ $# -ge 2 ]] || die "Uso: mcdx access <dominio> on --users email1,email2 [--via cloudflare|authelia] [--admin: solo wp-admin, sito pubblico aperto] | users <elenco> | password <email> | log | unban [email] | off | status | codes  ·  mcdx access email brevo|tem|test|welcome|off|status"
   load_site "${1,,}"
   case "$2" in

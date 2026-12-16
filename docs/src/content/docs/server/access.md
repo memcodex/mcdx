@@ -19,6 +19,16 @@ mcdx access cms.example.com off
 Authelia needs outgoing email: see [Email and forms](/server/email-forms/).
 People with several sites get a **Your sites** page after signing in.
 
+### Look of the login page
+
+```bash
+mcdx access brand --logo logo.png --favicon favicon.ico --theme light   # whole server
+mcdx access brand cms-client.example.com --logo client.png              # one site (white label)
+mcdx access brand status
+```
+
+Use a transparent PNG for the logo. Themes: `light`, `dark`, `grey`, `auto`.
+
 ### One person on many sites (agencies)
 
 Each site has its own list: a person only enters the sites they are listed on, and Authelia blocks the others.
