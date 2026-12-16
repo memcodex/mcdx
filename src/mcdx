@@ -587,6 +587,9 @@ EOF
 
     # Protetto da Authelia (mcdx access --via authelia): utente, password e secondo fattore, tutto sul server.
     # Il server stesso (copia statica, cron) entra senza login.
+    large_client_header_buffers 4 32k;   # cookie grandi (WooCommerce, page builder): niente 400/431
+    proxy_buffer_size 32k;
+    proxy_buffers 8 32k;
     location ^~ /authelia {
         auth_request off;
         allow all;
@@ -6376,6 +6379,9 @@ for d in sorted(sites):
     cookies.setdefault(parent(d), d)          # il primo CMS del dominio ospita il portale per quel cookie
 out = ["# Gestito da mcdx (mcdx access --via authelia): non modificare a mano", "theme: 'auto'",
        "server:", "  address: 'tcp://127.0.0.1:%s/authelia'" % port,
+       # cookie grandi (WooCommerce, page builder, analytics sul dominio principale): con i 4 KB predefiniti
+       # Authelia risponde «431 Request Header Fields Too Large»
+       "  buffers:", "    read: 65536", "    write: 65536",
        "log:", "  level: 'warn'",
        "identity_validation:", "  reset_password:", "    jwt_secret: %s" % q(sec["JWT"]),
        "totp:", "  issuer: 'memcodex'",
