@@ -210,6 +210,9 @@
   .mcdx-confronto table:has(thead th:nth-child(4):empty) :is(th, td):nth-child(4) { display: none; }
   .mcdx-confronto tbody th, .mcdx-confronto thead td { position: sticky; inset-inline-start: 0; background: var(--sfondo); z-index: 1; }
   @media (max-width: 40rem) { .mcdx-confronto table { min-inline-size: 42rem; } .mcdx-confronto tbody th { inline-size: 9rem; } }
+  .mcdx-confronto tr.gruppo th { position: static; inline-size: auto; padding-block: var(--spazio-5) var(--spazio-3); background: var(--superficie);
+    font: var(--t-xs)/1 var(--font-codice); letter-spacing: .12em; text-transform: uppercase; color: var(--testo-tenue); border-bottom: var(--bordo-sottile); }
+  .mcdx-confronto tbody + tbody tr.gruppo th { border-top: var(--bordo-sottile); }
   .mcdx-confronto .nota { margin-top: var(--spazio-4); font-size: var(--t-s); color: var(--testo-tenue); }
 
   /* contatti */

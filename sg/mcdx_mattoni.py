@@ -47,6 +47,20 @@ CARD = {"titolo": "titolo", "sottotitolo": "sottotitolo", "data": "data", "autor
         "categoria": "categoria", "lettura": "lettura"}
 
 
+def forma_compatta(e):
+    """come forma(), ma figli uguali consecutivi contano una volta: voci con un numero diverso di righe hanno la stessa struttura"""
+    if isinstance(e, NavigableString):
+        return "t" if str(e).strip() else ""
+    if not isinstance(e, Tag):
+        return ""
+    parti = []
+    for c in e.children:
+        f = forma_compatta(c)
+        if f and (not parti or parti[-1] != f):
+            parti.append(f)
+    return "<%s>%s</>" % (e.name, "".join(parti))
+
+
 def solo_inline(e):
     return all(isinstance(c, NavigableString) or (isinstance(c, Tag) and c.name in INLINE and solo_inline(c)) for c in e.children)
 
@@ -214,13 +228,23 @@ def ricava(sezione, campi, valori):
         while i < len(figli):
             j = i + 1
             f = forma(figli[i])
-            while j < len(figli) and forma(figli[j]) == f:
-                j += 1
+            if figli[i].get("data-mcdx-voce"):
+                # voce dichiarata: fanno parte dell'elenco anche le voci seguenti con la stessa struttura a meno
+                # del numero di elementi ripetuti (es. gruppi con un numero diverso di righe)
+                fc = forma_compatta(figli[i])
+                while j < len(figli) and not figli[j].get("data-mcdx-voce") and \
+                        (forma(figli[j]) == f or forma_compatta(figli[j]) == fc):
+                    j += 1
+            else:
+                while j < len(figli) and forma(figli[j]) == f:
+                    j += 1
             stesse = len({" ".join(x.get("class", [])) for x in figli[i:j]}) == 1
             nomi = [x.get("data-mcdx-campo") for x in figli[i:j]]
             # celle di una riga (colonne) e elementi con nomi di campo diversi: campi distinti, non un elenco
             distinti = figli[i].name in ("td", "th") or (all(nomi) and len(set(nomi)) == len(nomi))
-            if not distinti and (j - i >= 3 or (j - i == 2 and stesse)) and (figli[i].get_text(strip=True) or figli[i].find("img") or figli[i].name == "img") \
+            if not distinti and figli[i].get("data-mcdx-voce") and j - i >= 2:
+                gruppi.append(figli[i:j])
+            elif not distinti and (j - i >= 3 or (j - i == 2 and stesse)) and (figli[i].get_text(strip=True) or figli[i].find("img") or figli[i].name == "img") \
                     and figli[i].name not in ("br", "hr"):
                 gruppi.append(figli[i:j])
             i = j
@@ -322,13 +346,13 @@ def ricava(sezione, campi, valori):
         # classi diverse nello stesso punto delle voci → campo della voce (aspetto alternato, icona…)
         tutti = [[c] + c.find_all(True) for c in copie]
         varie = {}
-        for k in range(len(tutti[0])):
+        for k in range(min(len(t) for t in tutti)):   # voci di lunghezza diversa (es. gruppi di righe): solo la parte comune
             cl = [" ".join(t[k].get("class", [])) for t in tutti]
             if len(set(cl)) > 1:
                 icona = tutti[0][k].name in ("i", "svg") or re.search(r"\b(fa|bi)-", cl[0])
                 varie[k] = ("icona" if icona else "aspetto", "Icona (classe)" if icona else "Aspetto (classi)")
         for k, x in enumerate(tutti[0]):
-            for att in ("data-mcdx-campo",):
+            for att in ("data-mcdx-campo", "data-mcdx-elenco", "data-mcdx-voce"):
                 if x.get(att):
                     for t in tutti[1:]:
                         if k < len(t) and t[k].name == x.name and not t[k].get(att):
