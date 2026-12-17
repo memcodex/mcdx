@@ -12400,12 +12400,19 @@ src_create() {  # mcdx sites create <dominio> --source git|upload [--repo URL] [
   [[ -f "${SITES_DIR}/${dom}.conf" ]] && die "${dom} esiste già."
   [[ "$source" == git ]] && ensure_node
   log "Sito statico ${dom}"
-  cmd_create "$dom" --static "$@" >/dev/null
+  local ssl=1 em=() a
+  for a in "$@"; do [[ "$a" == --no-ssl ]] && ssl=0; done
+  [[ " $* " =~ \ --email\ ([^ ]+) ]] && em=(--email "${BASH_REMATCH[1]}")
+  cmd_create "$dom" --static "$@" --no-ssl >/dev/null   # certificato dopo: un'interruzione nell'attesa del DNS non lascia il sito senza sorgente
   load_site "$dom"
   STATIC_SRC="$source"; GIT_REMOTE="$repo"; GIT_BRANCH="$branch"; BUILD_CMD="$build"; BUILD_OUT="$outdir"; STATIC_AUTO=1
   save_site
   src_setup
   static_timer
+  if [[ $ssl == 1 ]]; then
+    ( cmd_ssl "$dom" "${em[@]}" ) || warn "HTTPS non ancora attivo: appena il DNS punta qui, mcdx ssl ${dom}"
+    load_site "$dom"
+  fi
   log "${dom} pronto: si pubblica $([[ "$source" == upload ]] && echo "inviando la cartella compilata" || echo "dal repository")"
   if [[ "$source" == upload ]]; then
     cat >&2 <<EOF
