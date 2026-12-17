@@ -480,7 +480,9 @@ def pubblica_git(s, info, d, messaggio, forza=False):
         muori("git push non riuscito.")
 
 
-def pubblica_cartella(s, info, d, variabili=None):
+def pubblica_cartella(s, info, d, variabili=None, pronta=False):
+    if pronta:   # sito HTML già pronto (nessuna compilazione)
+        return invia_cartella(s, info, d, ".")
     if not os.path.isdir(os.path.join(d, "node_modules")):
         log("npm install")
         esegui(["npm", "install", "--no-audit", "--no-fund"], cwd=d)
@@ -504,8 +506,12 @@ def pubblica_cartella(s, info, d, variabili=None):
     if blocchi and not info.get("sviluppo"):
         avviso("Il sito compilato blocca i motori di ricerca (%s). Se il progetto ha una modalità «ufficiale», "
                "indicala con --env (es. mcdx push --env SITO=prod): viene ricordata per questa cartella." % ", ".join(blocchi))
+    return invia_cartella(s, info, out, info.get("uscita") or "dist")
+
+
+def invia_cartella(s, info, out, nome):
     dest = accesso_sito(s, info)
-    log("Invio %s/ a %s" % (info.get("uscita") or "dist", info["dominio"]))
+    log("Invio %s/ a %s" % (nome, info["dominio"]))
     if rsync_ok():
         esegui(["rsync", "-az", "--delete", "-e", "ssh " + " ".join(shlex.quote(x) for x in opzioni_ssh(s, riusa=False)), out.rstrip("/") + "/", dest + ":"])
     else:   # senza rsync (Windows): solo i file nuovi o cambiati, a pezzi; un invio interrotto riprende da lì
@@ -619,6 +625,9 @@ def cmd_push(a):
             nome_tema = a[i + 1]; i += 2
         else:
             pos.append(a[i]); i += 1
+    for p in pos:   # una cartella indicata che non esiste (es. zip non estratto): meglio fermarsi che pubblicare la cartella corrente
+        if not os.path.isdir(p) and (os.sep in p or "/" in p or p.startswith((".", "~")) or re.match(r"^[A-Za-z]:", p)):
+            muori("Cartella non trovata: %s%s" % (p, "  (è uno zip? estrailo prima)" if os.path.isfile(p + ".zip") else ""))
     cartella = next((p for p in pos if os.path.isdir(p)), ".")
     sito = next((p for p in pos if not os.path.isdir(p)), None)
     cartella = os.path.abspath(cartella)
@@ -643,6 +652,8 @@ def cmd_push(a):
             pubblica_git(s, info, cartella, messaggio, forza)
         else:
             pubblica_cartella(s, info, cartella, env_salvate)
+    elif tipo == "template" and info.get("tipo") == "static" and info.get("sorgente") == "upload":
+        pubblica_cartella(s, info, cartella, pronta=True)   # cartella HTML già pronta: si pubblica così com'è
     else:
         pubblica_tema(s, info, cartella, tipo, nome_tema)
     c = leggi_conf()
