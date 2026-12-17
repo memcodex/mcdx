@@ -642,6 +642,11 @@ def cmd_push(a):
     elif not legame and not srv:
         log("Server: %s (predefinito). Per un altro: --server <nome>" % s["nome"])
     tipo = tipo_cartella(cartella)
+    if tipo is None:   # zip estratto da Windows: spesso cartella/cartella/index.html
+        sotto = [os.path.join(cartella, x) for x in os.listdir(cartella) if os.path.isdir(os.path.join(cartella, x))]
+        if len(sotto) == 1 and tipo_cartella(sotto[0]):
+            cartella = sotto[0]; tipo = tipo_cartella(cartella)
+            log("Uso la cartella interna " + cartella)
     if tipo is None:
         muori("%s: né un progetto Astro, né un template HTML, né un tema generato da mcdx." % cartella)
     info = dove(s, sito)
