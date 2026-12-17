@@ -32,6 +32,8 @@ servizio di Memcodex in mezzo: i dati dei tuoi clienti restano tra il tuo comput
   Tutto il resto va al server: mcdx sites dev cliente-rossi, mcdx sites promote …, mcdx list, mcdx info …
   (server predefinito, oppure --server <nome>). Con un dominio al posto della cartella, anche mcdx seo.
 
+  mcdx export <dominio> [file.zip] [--version V] [--server <nome>]
+                                  scarica qui il sito statico pubblicato, in uno zip (da caricare su qualsiasi hosting)
   mcdx link [<cartella>]  a quale sito e server è collegata la cartella
   mcdx version                    versione qui e sul server
 """
@@ -827,6 +829,38 @@ def cmd_collegamento(a):
     return 0
 
 
+def cmd_export(a):
+    """mcdx export <dominio> [file.zip] [--version V] [--server nome]: lo zip del sito statico, scaricato qui"""
+    c = leggi_conf()
+    srv, ver, pos = None, None, []
+    i = 0
+    while i < len(a):
+        if a[i] == "--server" and i + 1 < len(a):
+            srv = a[i + 1]; i += 2; continue
+        if a[i] == "--version" and i + 1 < len(a):
+            ver = a[i + 1]; i += 2; continue
+        pos.append(a[i]); i += 1
+    if not pos:
+        muori("Uso: mcdx export <dominio> [file.zip] [--version V] [--server <nome>]")
+    dom = pos[0].lower()
+    out = pos[1] if len(pos) > 1 else "%s.zip" % dom
+    s = server_scelto(c, srv)
+    args = ["sites", "export", dom, "-"] + (["--version", ver] if ver else [])
+    cmd = ["ssh"] + opzioni_ssh(s) + [s["destinazione"], comando_mcdx(s, args, False)]
+    tmp = out + ".parziale"
+    with open(tmp, "wb") as f:
+        r = subprocess.run(cmd, stdout=f)
+    if r.returncode != 0 or os.path.getsize(tmp) < 22:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        muori("Esportazione non riuscita (il sito è statico e pubblicato? mcdx sites status %s)" % dom)
+    os.replace(tmp, out)
+    print("  %s: %s (%d KB)" % (dom, out, os.path.getsize(out) // 1024))
+    return 0
+
+
 def main(argv):
     if not argv or argv[0] in ("-h", "--help", "help", "aiuto"):
         print(__doc__.strip())
@@ -842,6 +876,8 @@ def main(argv):
         return 0
     if argv[0] in ("anteprima", "preview"):
         return cmd_anteprima(argv[1:])
+    if argv[0] in ("export", "esporta"):
+        return cmd_export(argv[1:])
     if argv[0] in ("collegamento", "link"):
         return cmd_collegamento(argv[1:])
     if argv[0] in ("mood", "nuovo-sito"):

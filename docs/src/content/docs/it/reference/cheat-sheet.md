@@ -76,6 +76,7 @@ Sostituisci `<dominio>` con il tuo sito. Tutte le opzioni: `mcdx help` e `mcdx s
 | --- | --- |
 | `mcdx sites publish <dominio>` | rigenera e pubblica la copia statica |
 | `mcdx sites status <dominio>` | ultima pubblicazione e dove è online |
+| `mcdx export <dominio> [file.zip]` · `mcdx sites export <dominio>` | il sito statico pubblicato in uno zip |
 | `mcdx sites rollback <dominio>` | torna alla versione precedente |
 | `mcdx sites convert <dominio>` | un WordPress esistente diventa CMS + sito statico |
 | `mcdx sites revert <dominio>` | torna un WordPress normale |

@@ -76,6 +76,7 @@ Replace `<domain>` with your site. Every option: `mcdx help` and `mcdx sites` on
 | --- | --- |
 | `mcdx sites publish <domain>` | rebuild and publish the static copy |
 | `mcdx sites status <domain>` | last publication and where it is online |
+| `mcdx export <domain> [file.zip]` · `mcdx sites export <domain>` | the published static site as a zip |
 | `mcdx sites rollback <domain>` | back to the previous version |
 | `mcdx sites convert <domain>` | an existing WordPress becomes CMS + static site |
 | `mcdx sites revert <domain>` | back to a normal WordPress |

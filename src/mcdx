@@ -150,6 +150,7 @@
 #    mcdx sites revert <dominio> [--keep-cms] [--open-comments] [--yes]
 #                                    il dominio torna un WordPress normale (dal CMS)
 #    mcdx sites publish|rollback|status|auto <dominio>
+#    mcdx sites export <dominio> [file.zip|-] [--version V]   il sito statico pubblicato in uno zip (da mettere ovunque)
 #                                    pubblica ora, torna alla versione precedente, stato
 #    mcdx sites create <dominio> --source git [--repo git@github.com:...] [--branch main] [--build "npm run build"] [--out dist]
 #                                    sito statico da un generatore (Astro...): il server compila a ogni push
@@ -4945,7 +4946,8 @@ cmd_static() {
     editor) cmd_static_editor "$@" ;;
     dev)     cmd_static_dev "$@" ;;
     promote) cmd_static_promote "$@" ;;
-    *) die "Uso: mcdx sites create|convert|revert|publish|rollback|auto|status|key|editor|search|shop|cdn|audit|dev|promote ..." ;;
+    export)  cmd_static_export "$@" ;;
+    *) die "Uso: mcdx sites create|convert|revert|publish|rollback|auto|status|export|key|editor|search|shop|cdn|audit|dev|promote ..." ;;
   esac
 }
 
@@ -5908,6 +5910,43 @@ cmd_static_convert() {
   cf_auto waf,cache; forms_auto
   ( load_site "$cms"; audit_license_reminder ) || true
   [[ "$STATIC_CACHE" == 1 ]] || echo "Con il dominio su Cloudflare: mcdx cache ${D} on (tutto il sito in cache, svuotata a ogni pubblicazione)." >&2
+}
+
+cmd_static_export() {  # mcdx sites export <dominio> [file.zip|-] [--version AAAAMMGG-HHMMSS]
+  [[ $# -ge 1 ]] || die "Uso: mcdx sites export <dominio> [file.zip|-] [--version <versione>]   (- = sullo standard output)"
+  local dom="${1,,}" out="" rel=""; shift
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --version) rel="${2:-}"; shift ;;
+      *) out="$1" ;;
+    esac
+    shift
+  done
+  load_site "$dom"
+  [[ "$TYPE" == static ]] || die "${D} non è un sito statico: per un WordPress usa mcdx backup o mcdx db export."
+  [[ -n "$rel" ]] || rel="$(basename "$(readlink "$PUBLIC" 2>/dev/null)")"
+  [[ -n "$rel" && -d "${ROOT}/releases/${rel}" ]] || die "${D}: nessuna versione pubblicata${rel:+ con nome ${rel}} (versioni: $(find "${ROOT}/releases" -mindepth 1 -maxdepth 1 -type d -printf '%f ' 2>/dev/null))"
+  if [[ -z "$out" ]]; then mkdir -p "$ARCHIVE_DIR"; chmod 700 "$ARCHIVE_DIR"; out="${ARCHIVE_DIR}/${D}-sito-${rel}.zip"; fi
+  python3 - "${ROOT}/releases/${rel}" "$out" <<'PYEOF'
+import os, sys, zipfile
+src, out = sys.argv[1], sys.argv[2]
+dst = sys.stdout.buffer if out == "-" else open(out, "wb")
+n = 0
+with zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+    for base, dirs, files in os.walk(src):
+        dirs.sort()
+        for f in sorted(files):
+            if f.startswith(".mcdx"):
+                continue
+            p = os.path.join(base, f)
+            if os.path.islink(p) and not os.path.exists(p):
+                continue
+            z.write(p, os.path.relpath(p, src)); n += 1
+if out != "-":
+    dst.close()
+print("%d file" % n, file=sys.stderr)
+PYEOF
+  [[ "$out" == - ]] || { chmod 600 "$out"; log "${D}: sito statico (versione ${rel}) esportato in ${out}"; echo "  Dal computer: mcdx export ${D}   (scarica lo zip qui)" >&2; }
 }
 
 cmd_static_status() {

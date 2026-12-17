@@ -38,3 +38,13 @@ mcdx sites create example.com --source upload     # you build, the server serves
 mcdx sites create example.com --source git        # the server builds at every push
 mcdx sites editor example.com on --users anna@example.com   # Keystatic panel on the server
 ```
+
+## Export as a zip
+
+The published static site, as a zip you can upload to any hosting (or keep as an archive):
+
+```bash
+mcdx export example.com                 # on your computer: downloads example.com.zip here
+mcdx sites export example.com           # on the server: saved in /root/site-archives
+mcdx sites export example.com --version 20270110-153000   # an earlier published version
+```
