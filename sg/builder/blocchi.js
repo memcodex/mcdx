@@ -113,6 +113,7 @@
       keywords: ["mcdx", "sezione", "mattone"],
       attributes: { v: { type: "object", default: {} }, aspetto: { type: "object", default: {} } },
       supports: { html: false, customClassName: false },
+      example: { attributes: { v: {}, aspetto: {} }, viewportWidth: 1200 },   // anteprima nell'elenco dei blocchi: il mattone con i testi del template
       edit: function (props) {
         var at = props.attributes;
         var v = Object.assign({}, m.predefiniti || {}, at.v || {});
