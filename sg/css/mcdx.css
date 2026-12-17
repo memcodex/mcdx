@@ -196,6 +196,17 @@
   .mcdx-faq details[open] summary::after { transform: rotate(45deg); }
   .mcdx-faq details p { padding-bottom: var(--spazio-5); color: var(--testo-tenue); max-width: 60ch; }
 
+  /* schede con immagine: immagine, titolo, testo e link «scopri di più» */
+  .mcdx-schede-img .scheda { padding: 0; overflow: hidden; gap: 0; }
+  .mcdx-schede-img .scheda img { inline-size: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: block; background: var(--superficie-2); }
+  .mcdx-schede-img .scheda .corpo { display: grid; gap: var(--spazio-3); padding: var(--spazio-5) var(--spazio-6) var(--spazio-6); }
+  .mcdx-schede-img .scheda .link, .mcdx-schede .scheda .link { justify-self: start; margin-top: var(--spazio-2); color: var(--testo); text-underline-offset: .25em; }
+  .mcdx-schede-img .scheda .link::after, .mcdx-schede .scheda .link::after { content: " →"; }
+
+  /* schede semplici: titolo, testo e link facoltativo, senza immagine */
+  .mcdx-schede .scheda { box-shadow: none; }
+  .mcdx-schede .scheda h3 { font-size: var(--t-l); }
+
   /* confronto: due o tre sistemi messi a confronto; la prima colonna di valori è quella evidenziata.
      La terza colonna sparisce se il suo titolo è vuoto. Su schermi stretti la tabella scorre di lato. */
   .mcdx-confronto .tabella { overflow-x: auto; border: var(--bordo-netto); border-radius: var(--raggio-l); }

@@ -61,6 +61,24 @@ def forma_compatta(e):
     return "<%s>%s</>" % (e.name, "".join(parti))
 
 
+def sottoinsieme(voce, modello):
+    """voce con meno elementi del modello (es. una scheda senza link): i suoi figli sono, in ordine, figli del modello"""
+    if not (isinstance(voce, Tag) and isinstance(modello, Tag)) or voce.name != modello.name:
+        return False
+    fm = [forma(c) for c in modello.children if forma(c)]
+    k = 0
+    for c in voce.children:
+        f = forma(c)
+        if not f:
+            continue
+        while k < len(fm) and fm[k] != f:
+            k += 1
+        if k == len(fm):
+            return False
+        k += 1
+    return True
+
+
 def solo_inline(e):
     return all(isinstance(c, NavigableString) or (isinstance(c, Tag) and c.name in INLINE and solo_inline(c)) for c in e.children)
 
@@ -233,7 +251,8 @@ def ricava(sezione, campi, valori):
                 # del numero di elementi ripetuti (es. gruppi con un numero diverso di righe)
                 fc = forma_compatta(figli[i])
                 while j < len(figli) and not figli[j].get("data-mcdx-voce") and \
-                        (forma(figli[j]) == f or forma_compatta(figli[j]) == fc):
+                        (forma(figli[j]) == f or forma_compatta(figli[j]) == fc or
+                         (figli[j].get("class", []) == figli[i].get("class", []) and sottoinsieme(figli[j], figli[i]))):
                     j += 1
             else:
                 while j < len(figli) and forma(figli[j]) == f:
