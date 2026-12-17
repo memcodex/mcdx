@@ -9393,7 +9393,8 @@ bk_system() {
   for p in /etc/nginx /etc/apache2 /etc/php /etc/mysql /etc/mcdx /etc/letsencrypt \
            /etc/fail2ban /etc/systemd/system/mcdx-backup.service /etc/systemd/system/mcdx-backup.timer \
            /usr/local/sbin/mcdx /var/www/_suspended "${BK_DUMPS}/_db" "$AUTH_DIR" "$CERTS_DIR" \
-           /etc/authelia "${BK_DUMPS}/_authelia" "${BK_DUMPS}/_forms" /etc/cron.d /etc/ssl/cloudflare; do
+           /etc/authelia "${BK_DUMPS}/_authelia" "${BK_DUMPS}/_forms" /etc/cron.d /etc/ssl/cloudflare \
+           "$ARCHIVE_DIR" /usr/local/share/mcdx/brand; do   # archivi dei siti eliminati o sostituiti, aspetto del login
     [[ -e "$p" ]] && paths+=("$p")
   done
   # cartelle in più fuori dai siti (script, servizi a mano): BACKUP_EXTRA="/opt/x /var/www/y" in mcdx.conf
