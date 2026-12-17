@@ -196,6 +196,22 @@
   .mcdx-faq details[open] summary::after { transform: rotate(45deg); }
   .mcdx-faq details p { padding-bottom: var(--spazio-5); color: var(--testo-tenue); max-width: 60ch; }
 
+  /* confronto: due o tre sistemi messi a confronto; la prima colonna di valori è quella evidenziata.
+     La terza colonna sparisce se il suo titolo è vuoto. Su schermi stretti la tabella scorre di lato. */
+  .mcdx-confronto .tabella { overflow-x: auto; border: var(--bordo-netto); border-radius: var(--raggio-l); }
+  .mcdx-confronto table { inline-size: 100%; min-inline-size: 36rem; border-collapse: collapse; font-size: var(--t-m); }
+  .mcdx-confronto th, .mcdx-confronto td { padding: var(--spazio-4) var(--spazio-5); text-align: start; vertical-align: top; border-bottom: var(--bordo-sottile); }
+  .mcdx-confronto tbody tr:last-child > * { border-bottom: 0; }
+  .mcdx-confronto thead th { font: var(--t-l)/1.2 var(--font-titoli); border-bottom: var(--bordo-netto); }
+  .mcdx-confronto tbody th { font-weight: 400; color: var(--testo); inline-size: 34%; }
+  .mcdx-confronto td { color: var(--testo-tenue); }
+  .mcdx-confronto :is(th, td):nth-child(2) { background: var(--colore-primario); color: var(--colore-su-primario); }
+  .mcdx-confronto tbody tr + tr > :nth-child(2) { border-top: 1px solid color-mix(in srgb, var(--colore-su-primario) 18%, transparent); }
+  .mcdx-confronto table:has(thead th:nth-child(4):empty) :is(th, td):nth-child(4) { display: none; }
+  .mcdx-confronto tbody th, .mcdx-confronto thead td { position: sticky; inset-inline-start: 0; background: var(--sfondo); z-index: 1; }
+  @media (max-width: 40rem) { .mcdx-confronto table { min-inline-size: 42rem; } .mcdx-confronto tbody th { inline-size: 9rem; } }
+  .mcdx-confronto .nota { margin-top: var(--spazio-4); font-size: var(--t-s); color: var(--testo-tenue); }
+
   /* contatti */
   .mcdx-contatti dl { display: grid; gap: var(--spazio-5); margin: 0; }
   .mcdx-contatti dt { font: 500 var(--t-xs)/1.2 var(--font-codice); letter-spacing: .08em; text-transform: uppercase; color: var(--testo-tenue); }

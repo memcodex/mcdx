@@ -217,7 +217,10 @@ def ricava(sezione, campi, valori):
             while j < len(figli) and forma(figli[j]) == f:
                 j += 1
             stesse = len({" ".join(x.get("class", [])) for x in figli[i:j]}) == 1
-            if (j - i >= 3 or (j - i == 2 and stesse)) and (figli[i].get_text(strip=True) or figli[i].find("img") or figli[i].name == "img") \
+            nomi = [x.get("data-mcdx-campo") for x in figli[i:j]]
+            # celle di una riga (colonne) e elementi con nomi di campo diversi: campi distinti, non un elenco
+            distinti = figli[i].name in ("td", "th") or (all(nomi) and len(set(nomi)) == len(nomi))
+            if not distinti and (j - i >= 3 or (j - i == 2 and stesse)) and (figli[i].get_text(strip=True) or figli[i].find("img") or figli[i].name == "img") \
                     and figli[i].name not in ("br", "hr"):
                 gruppi.append(figli[i:j])
             i = j
