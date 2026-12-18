@@ -225,6 +225,9 @@
 #                                    Bunny CDN (UE) davanti al server: anche per il negozio ibrido
 #    mcdx bunny setup                chiave API di Bunny   [sperimentale]
 #    mcdx scaleway setup             chiavi Scaleway per bucket ed Edge Services
+#    mcdx vercel setup [--team ID] | mcdx netlify setup    token della piattaforma (inserito da tastiera)
+#    mcdx sites cdn <dominio> vercel|netlify [--host H] [--dns]
+#                                    il sito statico caricato già pronto su Vercel o Netlify (nessuna compilazione lì)
 #    mcdx s3 setup <profilo> [--provider aws|hms|scaleway|altro] [--endpoint URL] [--region R]
 #                                    chiavi di un Object Storage S3 (inserite da tastiera); mcdx s3 list | test <profilo> <bucket>
 #    mcdx sites cdn <dominio> s3 --profile P --bucket B [--host H] [--cname indirizzo-del-bucket] [--cloudfront ID] [--purge cloudfront|cloudflare|nessuna]
@@ -444,7 +447,7 @@ site_defaults() {  # valori predefiniti di un sito (non tutti i file li contengo
   FORMS_ENDPOINT=""; FORMS_SITEKEY=""; FORMS_HOST=""; STATIC_SEARCH=0; STATS=0; STATS_ENDPOINT=""
   SHOP=0; SHOP_PATHS=""; SHOP_AJAX=""
   CDN=server; SCW_BUCKET=""; SCW_PIPELINE=""; CDN_HOST=""; CDN_FQDN=""; BUNNY_ZONE=""; CFP_PROJECT=""; ONLINE_DOPO=""; CDN_ALTRI=""; CDN_DNS=""; CFP_PREC=""
-  S3_PROFILE=""; S3_BUCKET=""; S3_PURGE=""; S3_DIST=""; S3_ACL=""
+  S3_PROFILE=""; S3_BUCKET=""; S3_PURGE=""; S3_DIST=""; S3_ACL=""; PLAT_PROJECT=""
   SVILUPPO=0; PRODUZIONE=""; SVILUPPO_DA=""; NOINDEX=0
 }
 
@@ -494,6 +497,7 @@ save_site() {
       "${BUNNY_ZONE:-}" "${CDN_HOST:-}" "${CDN_FQDN:-}" "${BUNNY_STORAGE:-}" "${BUNNY_STORAGE_ID:-}" "${BUNNY_STORAGE_KEY:-}" "${BUNNY_STORAGE_HOST:-}"
     [[ "${CDN:-server}" != cfpages ]] || printf 'CDN=cfpages\nCFP_PROJECT=%q\nCDN_HOST=%q\nCDN_FQDN=%q\n' "${CFP_PROJECT:-}" "${CDN_HOST:-}" "${CDN_FQDN:-}"
     [[ "${CDN:-server}" != edge ]] || printf 'CDN=edge\nCDN_HOST=%q\n' "${CDN_HOST:-}"
+    [[ ! "${CDN:-server}" =~ ^(vercel|netlify)$ ]] || printf 'CDN=%s\nPLAT_PROJECT=%q\nCDN_HOST=%q\nCDN_FQDN=%q\n' "$CDN" "${PLAT_PROJECT:-}" "${CDN_HOST:-}" "${CDN_FQDN:-}"
     [[ "${CDN:-server}" != s3 ]] || printf 'CDN=s3\nS3_PROFILE=%q\nS3_BUCKET=%q\nS3_PURGE=%q\nS3_DIST=%q\nS3_ACL=%q\nCDN_HOST=%q\nCDN_FQDN=%q\n' \
       "${S3_PROFILE:-}" "${S3_BUCKET:-}" "${S3_PURGE:-}" "${S3_DIST:-}" "${S3_ACL:-}" "${CDN_HOST:-}" "${CDN_FQDN:-}"
     [[ -z "${ONLINE_DOPO:-}" ]] || printf 'ONLINE_DOPO=%q\n' "$ONLINE_DOPO"
@@ -849,7 +853,7 @@ FM
 static_host_redirect() {  # sito statico: verso quale nome mandare chi arriva al server
   # servito da Pages/Bunny/Scaleway su un nome (es. www) con il DNS presso un altro fornitore: chi arriva qui
   # (il dominio senza www, in A verso il server) va al nome servito dal CDN; con Bunny che legge dal server, no
-  if [[ "${CDN:-server}" =~ ^(cfpages|bunny|scaleway|s3)$ && -n "${CDN_HOST:-}" && "$CDN_HOST" != "$D" ]] && has_cert \
+  if [[ "${CDN:-server}" =~ ^(cfpages|bunny|scaleway|s3|vercel|netlify)$ && -n "${CDN_HOST:-}" && "$CDN_HOST" != "$D" ]] && has_cert \
      && ! [[ "$CDN" == bunny && -z "${BUNNY_STORAGE:-}" ]]; then
     echo "    if (\$host != ${CDN_HOST}) { return 301 https://${CDN_HOST}\$request_uri; }"
   else
@@ -4422,6 +4426,11 @@ static_cache_purge() {  # dopo pubblicazione o ritorno indietro; un errore non b
     else warn "${D}: cache di Bunny NON svuotata (pagine vecchie visibili fino alla scadenza): mcdx sites cdn ${D} purge"; fi
     return 0
   fi
+  if [[ "${CDN:-server}" =~ ^(vercel|netlify)$ ]]; then
+    if plat_push; then log "${D}: pubblicato su ${CDN^} (${CDN_HOST})"
+    else warn "${D}: il sito su ${CDN^} NON è aggiornato. Riprova con: mcdx sites publish ${D}"; fi
+    return 0
+  fi
   if [[ "${CDN:-server}" == s3 ]]; then
     if s3_push; then log "${D}: pubblicato nel bucket ${S3_BUCKET} (${CDN_HOST})"
     else warn "${D}: il sito nel bucket ${S3_BUCKET} NON è aggiornato. Riprova con: mcdx sites publish ${D}"; fi
@@ -5271,6 +5280,289 @@ cfp_progetto() {  # $1 nome → crea il progetto se manca; stampa il sottodomini
   jget "$r" 'd.get("subdomain") or ""'
 }
 
+# ----------------------------------------------------------------- Vercel e Netlify: il sito statico come deploy già pronto
+# Nessuna compilazione sulla piattaforma: si carica la versione pubblicata (la stessa del server), con le API (niente CLI).
+VERCEL_CONF="$CONF_DIR/vercel.conf"
+NETLIFY_CONF="$CONF_DIR/netlify.conf"
+
+plat_load() {  # $1 vercel|netlify → PLAT_TOKEN (e VERCEL_TEAM)
+  local f; [[ "$1" == vercel ]] && f="$VERCEL_CONF" || f="$NETLIFY_CONF"
+  [[ -f "$f" ]] || return 1
+  # shellcheck disable=SC1090
+  . "$f"
+  if [[ "$1" == vercel ]]; then PLAT_TOKEN="${VERCEL_TOKEN:-}"; else PLAT_TOKEN="${NETLIFY_TOKEN:-}"; fi
+  [[ -n "$PLAT_TOKEN" ]]
+}
+
+plat_py() {  # $1 vercel|netlify, $2 azione, altri argomenti → script Python (il token passa nell'ambiente, non negli argomenti)
+  local p="$1"; shift
+  PLAT_TOKEN="$PLAT_TOKEN" VERCEL_TEAM="${VERCEL_TEAM:-}" python3 - "$p" "$@" <<'PYEOF'
+import hashlib, json, os, sys, time, urllib.error, urllib.parse, urllib.request
+
+P, AZ, ARG = sys.argv[1], sys.argv[2], sys.argv[3:]
+TOK = os.environ["PLAT_TOKEN"]
+BASE = os.environ.get("MCDX_PLAT_BASE") or ("https://api.vercel.com" if P == "vercel" else "https://api.netlify.com/api/v1")   # MCDX_PLAT_BASE: solo per le prove
+TEAM = os.environ.get("VERCEL_TEAM") or ""
+
+def esci(m):
+    print(m, file=sys.stderr); sys.exit(1)
+
+def api(metodo, via, corpo=None, grezzo=None, extra=None, ok=(200, 201, 202, 204)):
+    url = BASE + via
+    if P == "vercel" and TEAM:
+        url += ("&" if "?" in url else "?") + "teamId=" + urllib.parse.quote(TEAM)
+    h = {"Authorization": "Bearer " + TOK, "User-Agent": "mcdx"}
+    dati = None
+    if grezzo is not None:
+        dati = grezzo; h["Content-Type"] = "application/octet-stream"
+    elif corpo is not None:
+        dati = json.dumps(corpo).encode(); h["Content-Type"] = "application/json"
+    h.update(extra or {})
+    r = urllib.request.Request(url, data=dati, method=metodo, headers=h)
+    try:
+        with urllib.request.urlopen(r, timeout=120) as x:
+            t = x.read()
+            return x.status, (json.loads(t) if t.strip() else {})
+    except urllib.error.HTTPError as e:
+        t = e.read()
+        try: j = json.loads(t)
+        except ValueError: j = {"message": t.decode(errors="replace")[:300]}
+        return e.code, j
+
+def errore(j):
+    e = j.get("error") if isinstance(j.get("error"), dict) else j
+    return str(e.get("message") or e.get("code") or j)[:300]
+
+def file_sito(cartella):
+    out = []
+    for radice, _d, fs in os.walk(cartella):
+        for f in fs:
+            pp = os.path.join(radice, f)
+            rel = os.path.relpath(pp, cartella).replace(os.sep, "/")
+            with open(pp, "rb") as fh: b = fh.read()
+            out.append((rel, pp, hashlib.sha1(b).hexdigest(), len(b)))
+    return out
+
+if AZ == "utente":   # prova del token
+    c, j = api("GET", "/v2/user" if P == "vercel" else "/user")
+    if c != 200: esci("token non accettato (%s): %s" % (c, errore(j)))
+    u = j.get("user", j)
+    print(u.get("email") or u.get("username") or u.get("full_name") or "ok")
+
+elif AZ == "progetto":   # $nome → crea se manca; stampa «id indirizzo-di-prova»
+    nome = ARG[0]
+    if P == "vercel":
+        c, j = api("GET", "/v9/projects/" + nome)
+        if c == 404:
+            c, j = api("POST", "/v11/projects", {"name": nome, "framework": None})
+        if c not in (200, 201): esci("progetto Vercel non creato (%s): %s" % (c, errore(j)))
+        print(j.get("name") or nome, (j.get("name") or nome) + ".vercel.app")
+    else:
+        if len(ARG) > 1 and ARG[1]:   # sito già creato
+            c, j = api("GET", "/sites/" + ARG[1])
+            if c == 200: print(j["id"], j.get("default_domain") or j["name"] + ".netlify.app"); sys.exit(0)
+        for prova in [nome] + ["%s-%s" % (nome, hashlib.sha1((nome + str(i)).encode()).hexdigest()[:5]) for i in range(3)]:
+            c, j = api("POST", "/sites", {"name": prova})
+            if c in (200, 201):
+                print(j["id"], j.get("default_domain") or prova + ".netlify.app"); sys.exit(0)
+            if c != 422: break   # 422: nome già usato da qualcun altro
+        esci("sito Netlify non creato (%s): %s" % (c, errore(j)))
+
+elif AZ == "carica":   # $progetto $cartella → stampa l'indirizzo della versione
+    prog, cartella = ARG[0], ARG[1]
+    fl = file_sito(cartella)
+    if P == "vercel":
+        corpo = {"name": prog, "project": prog, "target": "production",
+                 "files": [{"file": rel, "sha": sha, "size": n} for rel, _p, sha, n in fl],
+                 "projectSettings": {"framework": None, "buildCommand": None, "installCommand": None,
+                                     "outputDirectory": None, "devCommand": None}}
+        for giro in range(3):
+            c, j = api("POST", "/v13/deployments?skipAutoDetectionConfirmation=1", corpo)
+            if c in (200, 201): break
+            mancanti = set((j.get("error") or {}).get("missing") or [])
+            if (j.get("error") or {}).get("code") != "missing_files" or not mancanti:
+                esci("caricamento su Vercel non riuscito (%s): %s" % (c, errore(j)))
+            fatti = set()
+            for rel, pp, sha, n in fl:
+                if sha in mancanti and sha not in fatti:
+                    with open(pp, "rb") as fh: b = fh.read()
+                    cc, jj = api("POST", "/v2/files", grezzo=b, extra={"x-vercel-digest": sha, "Content-Length": str(n)})
+                    if cc not in (200, 201): esci("%s non caricato (%s): %s" % (rel, cc, errore(jj)))
+                    fatti.add(sha)
+            print("  %d file nuovi o cambiati" % len(fatti), file=sys.stderr)
+        else:
+            esci("caricamento su Vercel non riuscito: file mancanti")
+        did, stato = j["id"], j.get("readyState")
+        for _ in range(120):
+            if stato in ("READY", "ERROR", "CANCELED"): break
+            time.sleep(3)
+            c, j = api("GET", "/v13/deployments/" + did); stato = j.get("readyState")
+        if stato != "READY": esci("versione Vercel non pronta (%s): %s" % (stato, errore(j) if c != 200 else did))
+        print("https://" + j.get("url", ""))
+    else:
+        mappa = {"/" + rel: sha for rel, _p, sha, _n in fl}
+        c, j = api("POST", "/sites/%s/deploys" % prog, {"files": mappa})
+        if c not in (200, 201): esci("caricamento su Netlify non riuscito (%s): %s" % (c, errore(j)))
+        did, serve = j["id"], set(j.get("required") or [])
+        fatti = 0
+        for rel, pp, sha, n in fl:
+            if sha in serve:
+                with open(pp, "rb") as fh: b = fh.read()
+                cc, jj = api("PUT", "/deploys/%s/files/%s" % (did, urllib.parse.quote(rel)), grezzo=b)
+                if cc not in (200, 201): esci("%s non caricato (%s): %s" % (rel, cc, errore(jj)))
+                fatti += 1
+        print("  %d file nuovi o cambiati" % fatti, file=sys.stderr)
+        stato = j.get("state")
+        for _ in range(120):
+            if stato in ("ready", "error"): break
+            time.sleep(3)
+            c, j = api("GET", "/deploys/" + did); stato = j.get("state")
+        if stato != "ready": esci("versione Netlify non pronta (%s): %s" % (stato, j.get("error_message") or did))
+        print(j.get("deploy_ssl_url") or j.get("ssl_url") or "")
+
+elif AZ == "dominio":   # $progetto $nome [via]
+    prog, host = ARG[0], ARG[1]
+    via = len(ARG) > 2 and ARG[2] == "via"
+    if P == "vercel":
+        if via:
+            c, j = api("DELETE", "/v9/projects/%s/domains/%s" % (prog, host))
+            sys.exit(0 if c in (200, 204, 404) else 1)
+        c, j = api("POST", "/v10/projects/%s/domains" % prog, {"name": host})
+        if c not in (200, 201) and (j.get("error") or {}).get("code") not in ("domain_already_in_use_by_project", "domain_already_exists"):
+            esci("dominio %s non aggiunto a Vercel (%s): %s" % (host, c, errore(j)))
+        c, j = api("GET", "/v9/projects/%s/domains/%s" % (prog, host))
+        if c == 200 and not j.get("verified"):
+            for v in j.get("verification") or []:
+                print("  verifica richiesta da Vercel: %s  %s  %s" % (v.get("domain"), v.get("type"), v.get("value")), file=sys.stderr)
+    else:
+        c, j = api("PATCH", "/sites/" + prog, {"custom_domain": None if via else host})
+        if c not in (200, 201): esci("dominio %s non impostato su Netlify (%s): %s" % (host, c, errore(j)))
+        if not via:
+            c, j = api("POST", "/sites/%s/ssl" % prog)   # certificato: riesce quando il DNS punta già a Netlify
+            if c not in (200, 201):
+                print("  certificato non ancora emesso (lo fa Netlify quando il DNS punta al sito)", file=sys.stderr)
+else:
+    esci("azione sconosciuta: " + AZ)
+PYEOF
+}
+
+plat_nome() {  # nome del progetto dal dominio: minuscole, cifre e trattini
+  local n; n="$(tr -c 'a-z0-9\n' - <<<"${D,,}")"; n="${n:0:52}"; echo "${n%-}"
+}
+
+plat_push() {  # sul sito statico caricato (CDN=vercel|netlify): la versione pubblicata diventa quella della piattaforma
+  local p="$CDN" nome; [[ "$p" == vercel ]] && nome="Vercel" || nome="Netlify"
+  plat_load "$p" || { warn "Token ${nome} mancante: mcdx ${p} setup"; return 1; }
+  [[ -n "${PLAT_PROJECT:-}" ]] || { warn "${D}: progetto ${nome} non impostato (mcdx sites cdn ${D} ${p})"; return 1; }
+  local src stage; src="$(readlink -f "$PUBLIC")"; stage="${ROOT}/${p}/sito"
+  [[ -f "${src}/index.html" ]] || { warn "${D}: nessuna versione pubblicata da caricare"; return 1; }
+  mkdir -p "${ROOT}/${p}"; chmod 700 "${ROOT}/${p}"
+  rsync -a --delete --exclude='.mcdx*' "${src}/" "${stage}/" || return 1
+  local chiuso=0; [[ "${NOINDEX:-0}" == 1 || "${SVILUPPO:-0}" == 1 ]] && chiuso=1
+  [[ $chiuso == 1 ]] && printf 'User-agent: *\nDisallow: /\n' > "${stage}/robots.txt"
+  # l'indirizzo di prova della piattaforma resta fuori dai motori di ricerca (il dominio vero no, salvo i siti di prova)
+  if [[ "$p" == vercel ]]; then
+    python3 - "$stage" "${CDN_FQDN:-}" "$chiuso" <<'PYEOF' || return 1
+import json, os, sys
+st, fq, chiuso = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
+f = os.path.join(st, "vercel.json")
+c = {}
+if os.path.isfile(f):
+    try: c = json.load(open(f))
+    except ValueError: c = {}
+h = [x for x in c.get("headers", []) if not str(x.get("source", "")).startswith("/(.*)#mcdx")]
+nr = [{"key": "X-Robots-Tag", "value": "noindex, nofollow"}]
+if chiuso: h.append({"source": "/(.*)", "headers": nr})
+elif fq: h.append({"source": "/(.*)", "has": [{"type": "host", "value": fq}], "headers": nr})
+if h: c["headers"] = h
+json.dump(c, open(f, "w"))
+PYEOF
+  elif [[ $chiuso == 1 ]]; then
+    { [[ -f "${stage}/_headers" ]] && cat "${stage}/_headers" && echo; printf '/*\n  X-Robots-Tag: noindex, nofollow\n'; } > "${stage}/_headers.nuovo" \
+      && mv "${stage}/_headers.nuovo" "${stage}/_headers"
+  fi
+  local url
+  url="$(plat_py "$p" carica "$PLAT_PROJECT" "$stage" 2> >(tee "${ROOT}/${p}/ultimo.log" >&2))" || return 1
+  echo "$url" >> "${ROOT}/${p}/ultimo.log"
+  echo "  versione: ${url}" >&2
+}
+
+cdn_piattaforma() {  # $1 vercel|netlify, $2 nome servito: il sito statico va su Vercel o Netlify
+  local p="$1" host="$2" nome; [[ "$p" == vercel ]] && nome="Vercel" || nome="Netlify"
+  [[ "${SHOP:-0}" != 1 ]] || die "${D}: il negozio ibrido ha bisogno del server (carrello e cassa): resta su server + Cloudflare."
+  ! dati_ue || die "Questo server tiene i dati nell'Unione Europea (DATI=ue in ${CONF_DIR}/mcdx.conf): ${nome} è negli USA. Usa invece: mcdx sites online ${D} scaleway"
+  plat_load "$p" || die "Serve il token di ${nome}: mcdx ${p} setup"
+  host="${host:-${CDN_HOST:-}}"; [[ -n "$host" ]] || { [[ "${WWW:-0}" == 1 ]] && host="www.${D}" || host="$D"; }
+  [[ " $(server_names) " == *" ${host} "* ]] || die "--host ${host}: non è un nome del sito ($(server_names))."
+  local prec=""; [[ "${CDN:-server}" == "$p" ]] && prec="${PLAT_PROJECT:-}"
+  local r id fq; r="$(plat_py "$p" progetto "$(plat_nome)" "$prec")" || die "Progetto ${nome} non creato."
+  id="${r%% *}"; fq="${r#* }"
+  log "${D}: ${nome}, progetto ${id} (${fq}) per ${host}"
+  [[ "${CDN:-server}" == cfpages ]] && CFP_PREC="${CFP_PROJECT:-}"
+  CDN="$p"; PLAT_PROJECT="$id"; CDN_HOST="$host"; CDN_FQDN="$fq"
+  SCW_BUCKET=""; SCW_PIPELINE=""; BUNNY_ZONE=""; CFP_PROJECT=""; S3_PROFILE=""; S3_BUCKET=""
+  save_site
+  cdn_after_switch
+  rm -rf "${ROOT:?}/${p}"
+  plat_push || warn "Primo caricamento non riuscito: mcdx sites publish ${D}"
+  if cdn_conferma_dns "https://${fq}/" "$p"; then
+    plat_py "$p" dominio "$id" "$host" || warn "${host} non collegato al progetto: aggiungilo dal pannello di ${nome} (Domains)."
+    local cn="$fq"; [[ "$p" == vercel ]] && cn="cname.vercel-dns.com"
+    if zt_zone_id "$host" >/dev/null 2>&1 && cf_unified_load 2>/dev/null; then
+      CF_HDR="Cloudflare (${D}):" cf_engine apply dns || warn "DNS incompleto: mcdx cloudflare zone ${D} --check"
+    else
+      echo "  DNS da impostare presso il fornitore del dominio (senza proxy):" >&2
+      if [[ "$host" == "$(dom_radice "$host")" ]]; then
+        echo "    ${host}  A  $([[ "$p" == vercel ]] && echo 76.76.21.21 || echo 75.2.60.5)" >&2
+      else
+        echo "    ${host}  CNAME  ${cn}" >&2
+      fi
+      local h; for h in $(server_names); do [[ "$h" == "$host" ]] || echo "    ${h}  A/AAAA verso il server ($(server_ip4) $(server_ip6)): il server lo rinvia a https://${host}" >&2; done
+    fi
+    log "${D}: servito da ${nome} (${host})"
+    echo "  Il certificato di ${host} lo emette ${nome} appena il DNS punta lì (pochi minuti)." >&2
+  else
+    log "${D}: caricato su ${nome}, in prova su https://${fq}/"
+  fi
+  [[ "${FORMS:-0}" == 1 ]] && echo "  Moduli: arrivano al server come prima (non passano da ${nome})." >&2
+  return 0
+}
+
+cmd_piattaforma() {  # mcdx vercel|netlify setup [--team ID] | status
+  local p="$1" nome; shift; [[ "$p" == vercel ]] && nome="Vercel" || nome="Netlify"
+  local f; [[ "$p" == vercel ]] && f="$VERCEL_CONF" || f="$NETLIFY_CONF"
+  case "${1:-status}" in
+    setup)
+      shift
+      local team="" x
+      plat_load "$p" 2>/dev/null && team="${VERCEL_TEAM:-}"
+      while [[ $# -gt 0 ]]; do
+        case "$1" in --team) [[ "$p" == vercel ]] || die "--team vale per Vercel"; team="${2:-}"; shift ;; *) die "Opzione sconosciuta: $1" ;; esac; shift
+      done
+      [[ -t 0 ]] || die "Il token si inserisce solo da tastiera: mcdx ${p} setup (in un terminale)."
+      if [[ "$p" == vercel ]]; then
+        echo "Vercel → Account Settings → Tokens: un token con accesso al team dei siti (per un team: --team <ID del team>)." >&2
+      else
+        echo "Netlify → User settings → Applications → Personal access tokens: un token nuovo." >&2
+      fi
+      read -rsp "Token${PLAT_TOKEN:+ [invariato]}: " x; echo >&2
+      x="$(confirm_clean "$x")"; x="${x:-${PLAT_TOKEN:-}}"
+      [[ -n "$x" && "$x" =~ ^[[:print:]]+$ && "$x" != *" "* ]] || die "Token mancante o con caratteri non validi."
+      local chi; chi="$(PLAT_TOKEN="$x" VERCEL_TEAM="$team" plat_py "$p" utente)" || die "${nome} non accetta il token."
+      if [[ "$p" == vercel ]]; then
+        ( umask 077; printf 'VERCEL_TOKEN=%q\nVERCEL_TEAM=%q\n' "$x" "$team" > "$f" )
+      else
+        ( umask 077; printf 'NETLIFY_TOKEN=%q\n' "$x" > "$f" )
+      fi
+      log "Token ${nome} salvato (${chi}${team:+, team ${team}})" ;;
+    status)
+      if plat_load "$p" && chi="$(plat_py "$p" utente 2>/dev/null)"; then echo "${nome}: ${chi}${VERCEL_TEAM:+, team ${VERCEL_TEAM}}"
+      elif [[ -f "$f" ]]; then echo "${nome}: token salvato ma non accettato (mcdx ${p} setup)"
+      else echo "${nome} non configurato (mcdx ${p} setup)"; fi ;;
+    *) die "Uso: mcdx ${p} setup$([[ "$p" == vercel ]] && echo " [--team ID]") | status" ;;
+  esac
+}
+
 cmd_scaleway() {  # mcdx scaleway setup | status
   case "${1:-status}" in
     setup)
@@ -5308,7 +5600,7 @@ cmd_scaleway() {  # mcdx scaleway setup | status
 }
 
 # ----------------------------------------------------------------- dove va online un sito statico
-ONLINE_DEST="server cloudflare cloudflare-cache scaleway edge bunny bunny-eu"
+ONLINE_DEST="server cloudflare cloudflare-cache scaleway edge bunny bunny-eu vercel netlify"
 
 online_valida() { [[ " $ONLINE_DEST " == *" ${1:-} "* ]] || die "--online: ${ONLINE_DEST// / | } (non: ${1:-vuoto})"; }
 
@@ -5326,6 +5618,7 @@ online_applica() {  # $1 dominio, $2 destinazione: il sito va online lì (il DNS
     edge) cmd_static_cdn "$1" edge ;;
     bunny) cmd_static_cdn "$1" bunny ;;
     bunny-eu) BUNNY_EU=1 cmd_static_cdn "$1" bunny ;;   # solo nodi europei
+    vercel|netlify) cmd_static_cdn "$1" "$2" ;;
   esac
 }
 
@@ -5341,6 +5634,7 @@ online_dove() {  # sul sito caricato: dove è online adesso
   case "${CDN:-server}" in
     cfpages) echo "cloudflare (Cloudflare Pages, progetto ${CFP_PROJECT}${CDN_FQDN:+, https://${CDN_FQDN}}${CDN_HOST:+ → https://${CDN_HOST}})" ;;
     scaleway) echo "scaleway (Object Storage + Edge Services, bucket ${SCW_BUCKET})" ;;
+    vercel|netlify) echo "${CDN} (progetto ${PLAT_PROJECT}${CDN_FQDN:+, https://${CDN_FQDN}}${CDN_HOST:+ → https://${CDN_HOST}})" ;;
     s3) echo "s3 (bucket ${S3_BUCKET}, profilo ${S3_PROFILE}${S3_PURGE:+, cache ${S3_PURGE}})" ;;
     bunny) if [[ -n "${BUNNY_STORAGE:-}" ]]; then echo "bunny (spazio di Bunny in Germania + CDN)"; else echo "bunny (Bunny CDN davanti al server)"; fi ;;
     edge) echo "edge ($(edge_righe | awk '{print $1}' | paste -sd, -), riserva il server)" ;;
@@ -5427,7 +5721,7 @@ cmd_static_cdn() {  # mcdx sites cdn <dominio> scaleway [--host H] [--bucket B] 
   case "$altri_opt" in lascia) CDN_ALTRI=lascia ;; redirect) CDN_ALTRI="" ;; esac
   CDN_DNS_ORA="$dns_ora"
   # niente CDN o Pages con la sola pagina segnaposto: il dominio mostrerebbe «Sito … pronto.» al posto del sito vero
-  if [[ "$sub" =~ ^(cloudflare|pages|cloudflare-pages|scaleway|bunny|edge|s3)$ ]]; then
+  if [[ "$sub" =~ ^(cloudflare|pages|cloudflare-pages|scaleway|bunny|edge|s3|vercel|netlify)$ ]]; then
     local idx; idx="$(readlink -f "$PUBLIC" 2>/dev/null)/index.html"
     if [[ ! -f "$idx" ]] || grep -q 'mcdx-segnaposto\|<p>Sito .* pronto\.</p>' "$idx"; then
       die "${D}: sul server c'è solo la pagina segnaposto. Pubblica prima il sito (dal computer: mcdx push ${D} <cartella del progetto>), poi ripeti questo comando."
@@ -5435,7 +5729,7 @@ cmd_static_cdn() {  # mcdx sites cdn <dominio> scaleway [--host H] [--bucket B] 
   fi
   [[ "$TYPE" == static ]] || die "${D}: solo i siti statici possono andare su una CDN o su Pages."
   # prova su un'altra destinazione mentre il DNS punta ancora a Pages: le pubblicazioni continuano ad aggiornare anche Pages
-  if [[ "$sub" =~ ^(scaleway|bunny|edge|s3)$ && "${CDN:-server}" == cfpages && "${CDN_DNS:-}" != attesa && -n "${CFP_PROJECT:-}" ]]; then
+  if [[ "$sub" =~ ^(scaleway|bunny|edge|s3|vercel|netlify)$ && "${CDN:-server}" == cfpages && "${CDN_DNS:-}" != attesa && -n "${CFP_PROJECT:-}" ]]; then
     CFP_PREC="$CFP_PROJECT"
   elif [[ "$sub" =~ ^(cloudflare|pages|cloudflare-pages|server)$ ]]; then
     CFP_PREC=""
@@ -5541,6 +5835,8 @@ cmd_static_cdn() {  # mcdx sites cdn <dominio> scaleway [--host H] [--bucket B] 
       log "${D}: servito dagli edge ($(edge_righe | awk '{print $1}' | paste -sd, -)), riserva il server di produzione" ;;
     bunny)
       cdn_bunny "$host" ;;
+    vercel|netlify)
+      cdn_piattaforma "$sub" "$host" ;;
     purge)
       case "${CDN:-server}" in
         edge) edge_push && log "${D}: copia aggiornata sugli edge" ;;
@@ -5549,12 +5845,13 @@ cmd_static_cdn() {  # mcdx sites cdn <dominio> scaleway [--host H] [--bucket B] 
                else bunny_purge && log "${D}: cache di Bunny svuotata"; fi ;;
         scaleway) scw_push && log "${D}: ricaricato su Scaleway e cache svuotata" ;;
         s3) s3_push && log "${D}: ricaricato nel bucket ${S3_BUCKET}" ;;
+        vercel|netlify) plat_push && log "${D}: ricaricato su ${CDN^}" ;;
         *) static_cache_purge ;;
       esac ;;
     server)
       [[ "${CDN:-server}" != server ]] || die "${D}: è già servito dal server."
-      local b="$SCW_BUCKET" p="$SCW_PIPELINE" was="$CDN" z="$BUNNY_ZONE" cfp="$CFP_PROJECT" hp="$CDN_HOST" s3b="$S3_BUCKET"
-      CDN=server; SCW_BUCKET=""; SCW_PIPELINE=""; CDN_HOST=""; CDN_FQDN=""; BUNNY_ZONE=""; CFP_PROJECT=""; CDN_DNS=""
+      local b="$SCW_BUCKET" p="$SCW_PIPELINE" was="$CDN" z="$BUNNY_ZONE" cfp="$CFP_PROJECT" hp="$CDN_HOST" s3b="$S3_BUCKET" pp="${PLAT_PROJECT:-}"
+      PLAT_PROJECT=""; CDN=server; SCW_BUCKET=""; SCW_PIPELINE=""; CDN_HOST=""; CDN_FQDN=""; BUNNY_ZONE=""; CFP_PROJECT=""; CDN_DNS=""
       S3_PROFILE=""; S3_BUCKET=""; S3_PURGE=""; S3_DIST=""; S3_ACL=""; save_site
       write_vhost active; reload_web
       cdn_after_switch
@@ -5575,6 +5872,9 @@ cmd_static_cdn() {  # mcdx sites cdn <dominio> scaleway [--host H] [--bucket B] 
         cf_unified_load && ZT_TOKEN="$CF_TOKEN" && zt_api DELETE "/accounts/${CF_ACCOUNT}/pages/projects/${cfp}/domains/${hp}" >/dev/null 2>&1 || true
         echo "  Il progetto Pages ${cfp} resta nell'account (gratuito): eliminalo dalla dashboard se non serve più." >&2
       elif [[ "$was" == bunny ]]; then echo "  La zona Bunny ${z} resta nell'account: eliminala dal pannello se non serve più." >&2
+      elif [[ "$was" =~ ^(vercel|netlify)$ ]]; then
+        { plat_load "$was" && plat_py "$was" dominio "$pp" "$hp" via; } >/dev/null 2>&1 || true
+        echo "  Il progetto ${pp} resta su ${was^}: eliminalo dal pannello se non serve più." >&2
       elif [[ "$was" == s3 ]]; then echo "  I file restano nel bucket ${s3b}: svuotalo dal pannello del fornitore se non serve più." >&2
       else echo "  Bucket ${b} e pipeline ${p} restano su Scaleway (e si pagano): eliminali dalla console se non servono più." >&2; fi ;;
     status)
@@ -5584,6 +5884,11 @@ cmd_static_cdn() {  # mcdx sites cdn <dominio> scaleway [--host H] [--bucket B] 
       fi
       if [[ "${CDN:-server}" == s3 ]]; then
         echo "${D}: bucket ${S3_BUCKET} (profilo ${S3_PROFILE}), nome ${CDN_HOST}${CDN_FQDN:+ → ${CDN_FQDN}}${S3_PURGE:+, cache svuotata da ${S3_PURGE}}"
+        return 0
+      fi
+      if [[ "${CDN:-server}" =~ ^(vercel|netlify)$ ]]; then
+        echo "${D}: ${CDN^}, progetto ${PLAT_PROJECT} (${CDN_FQDN}), nome ${CDN_HOST}"
+        [[ -f "${ROOT}/${CDN}/ultimo.log" ]] && tail -1 "${ROOT}/${CDN}/ultimo.log" | sed 's/^/  ultima versione: /'
         return 0
       fi
       if [[ "${CDN:-server}" == cfpages ]]; then
@@ -5597,7 +5902,7 @@ cmd_static_cdn() {  # mcdx sites cdn <dominio> scaleway [--host H] [--bucket B] 
         bunny_load && { r="$(bunny_api GET "/pullzone/${BUNNY_ZONE}" 2>/dev/null || true)"; [[ -n "$r" ]] && jget "$r" '"  nomi: " + ", ".join("%s%s" % (h["Value"], " (certificato)" if h.get("HasCertificate") else "") for h in d.get("Hostnames") or [])'; }
         return 0
       fi
-      if [[ "${CDN:-server}" != scaleway ]]; then echo "${D}: servito dal server (mcdx sites cdn ${D} cloudflare | scaleway | bunny)"; return 0; fi
+      if [[ "${CDN:-server}" != scaleway ]]; then echo "${D}: servito dal server (mcdx sites cdn ${D} cloudflare | vercel | netlify | s3 | scaleway | bunny)"; return 0; fi
       echo "${D}: Scaleway, bucket ${SCW_BUCKET}, pipeline ${SCW_PIPELINE}"
       echo "  ${CDN_HOST}  CNAME  ${CDN_FQDN:-?}"
       if scw_load; then
@@ -8566,7 +8871,8 @@ cf_site_fields() {  # sul sito caricato: una riga di campi separati da tab
   [[ -f "$AUTH_FILE" ]] && auth=1
   has_cert && cert=1
   local shop="-"; [[ "$TYPE" == static && "${SHOP:-0}" == 1 && -n "${SHOP_PATHS:-}" ]] && shop="$SHOP_PATHS"
-  local edge="-"; [[ "$TYPE" == static && "${CDN:-server}" != server && -n "${CDN_FQDN:-}" ]] && edge="${CDN_HOST} ${CDN_FQDN} ${CDN} ${CDN_ALTRI:-redirect} ${CDN_DNS:-ok}"
+  local edge="-" fq="${CDN_FQDN:-}"; [[ "${CDN:-server}" == vercel ]] && fq="cname.vercel-dns.com"   # Vercel: il CNAME non è l'indirizzo di prova
+  [[ "$TYPE" == static && "${CDN:-server}" != server && -n "$fq" ]] && edge="${CDN_HOST} ${fq} ${CDN} ${CDN_ALTRI:-redirect} ${CDN_DNS:-ok}"
   # CMS di un sito statico o protetto da Authelia: pagine mai in cache su Cloudflare
   local cms=0; [[ -n "${STATIC_SITE:-}" || ( "${AUTHELIA:-0}" == 1 && "${AUTHELIA_SCOPE:-}" != admin ) ]] && cms=1
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$D" "$(server_names)" "$TYPE" "$wp" "${ACCESS:-0}" "$auth" "$cert" "$STATUS" "$jp" "$shop" "$edge" "$cms"
@@ -8856,7 +9162,7 @@ def drop_rule(phase, desc, label):
 # ---------------------------------------------------------------- DNS
 PARKED = "192.0.2.1"   # indirizzo fittizio (RFC 5737): il nome esiste solo per il redirect di Cloudflare
 
-CDN_NAMES = {"scaleway": "Scaleway Edge", "bunny": "Bunny CDN", "cfpages": "Cloudflare Pages", "s3": "bucket S3"}
+CDN_NAMES = {"scaleway": "Scaleway Edge", "bunny": "Bunny CDN", "cfpages": "Cloudflare Pages", "s3": "bucket S3", "vercel": "Vercel", "netlify": "Netlify"}
 def edge_dns(s):   # sito statico dietro una CDN in UE: CNAME senza proxy + redirect degli altri nomi
     e, ph = s["edge"], "http_request_dynamic_redirect"
     cdn = CDN_NAMES.get(e.get("cdn"), "CDN")
@@ -8869,7 +9175,7 @@ def edge_dns(s):   # sito statico dietro una CDN in UE: CNAME senza proxy + redi
     others = [] if lascia else [h for h in s["hosts"] if h != e["host"]]
     # bucket S3 (HostMyServers…): il bucket ha il suo certificato e vuole il CNAME diretto; gli altri nomi
     # vanno al server, che li rinvia con un 301 a e["host"] (niente regola di Cloudflare)
-    s3 = e.get("cdn") == "s3"
+    s3 = e.get("cdn") in ("s3", "vercel", "netlify")   # anche Vercel e Netlify: certificato loro, CNAME diretto
     if s3 and others and not (C.get("ip4") or C.get("ip6")):
         out("ERR", "DNS: indirizzo del server sconosciuto (SERVER_IP in mcdx.conf): %s non rinviato a %s" % (", ".join(others), e["host"])); others = []
     for h in s["hosts"]:
@@ -13218,6 +13524,7 @@ case "$cmd" in
   pma)     cmd_pma     "$@" ;;
   cloudflare) cmd_cloudflare "$@" ;;
   scaleway)   cmd_scaleway "$@" ;;
+  vercel|netlify) cmd_piattaforma "$cmd" "$@" ;;
   s3)         cmd_s3 "$@" ;;
   edge)       cmd_edge "$@" ;;
   dns)        cmd_dns "$@" ;;

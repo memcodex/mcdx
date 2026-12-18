@@ -82,6 +82,8 @@ Replace `<domain>` with your site. Every option: `mcdx help` and `mcdx sites` on
 | `mcdx sites revert <domain>` | back to a normal WordPress |
 | `mcdx sites online <domain> server\|cloudflare\|cloudflare-cache` | where the static site is served |
 | `mcdx sites cdn <domain> s3 --profile P --bucket B --host www.<domain> --cname C --dns` | served from an S3 bucket; the bare domain is redirected by the server |
+| `mcdx vercel setup` / `mcdx netlify setup` | platform token, typed on the server |
+| `mcdx sites cdn <domain> vercel\|netlify --host www.<domain>` | the ready site on Vercel or Netlify (test address first, then the domain) |
 | `mcdx sites cdn <domain> server` | back to the server |
 | `mcdx s3 setup <profile> --provider hms` | keys of an S3 bucket (typed on the server) |
 | `mcdx s3 list` · `s3 test <profile> <bucket>` | S3 profiles / test |

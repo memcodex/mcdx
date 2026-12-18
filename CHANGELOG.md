@@ -28,7 +28,7 @@ First public release of MCDX JAM Suite: MCDX Server, MCDX Sites and MCDX Pages.
   uploadable fonts, shapes, backgrounds of site, header and footer, live preview); admin area in the Mood style
   (dashboard with publishing, drafts, backups and support form, guide).
 - Hybrid WooCommerce shop: static catalogue, dynamic cart and checkout on the same domain.
-- Static site served by the server, Cloudflare Pages, Cloudflare cache or an S3 bucket (e.g. HostMyServers);
+- Static site served by the server, Cloudflare Pages, Vercel, Netlify, Cloudflare cache or an S3 bucket (e.g. HostMyServers);
   with a bucket the bare domain points to the server, which redirects it to `www`.
 - Astro + Keystatic sites from upload, git or a panel on the server; `mcdx sites audit` before a conversion.
 - `mcdx push` from Windows, macOS and Linux: only changed files, resumable.

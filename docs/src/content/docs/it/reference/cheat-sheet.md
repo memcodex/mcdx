@@ -82,6 +82,8 @@ Sostituisci `<dominio>` con il tuo sito. Tutte le opzioni: `mcdx help` e `mcdx s
 | `mcdx sites revert <dominio>` | torna un WordPress normale |
 | `mcdx sites online <dominio> server\|cloudflare\|cloudflare-cache` | dove è servito il sito statico |
 | `mcdx sites cdn <dominio> s3 --profile P --bucket B --host www.<dominio> --cname C --dns` | servito da un bucket S3; il dominio senza www lo rinvia il server |
+| `mcdx vercel setup` / `mcdx netlify setup` | token della piattaforma, digitato sul server |
+| `mcdx sites cdn <dominio> vercel\|netlify --host www.<dominio>` | il sito pronto su Vercel o Netlify (prima l'indirizzo di prova, poi il dominio) |
 | `mcdx sites cdn <dominio> server` | torna sul server |
 | `mcdx s3 setup <profilo> --provider hms` | chiavi di un bucket S3 (da digitare sul server) |
 | `mcdx s3 list` · `s3 test <profilo> <bucket>` | profili S3 / prova |
