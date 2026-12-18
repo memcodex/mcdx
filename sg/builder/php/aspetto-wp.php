@@ -77,7 +77,7 @@ function mcdx_aspetto_zone() {
     return [
         'sito_sfondo'    => ['Sfondo del sito', 'html body{background-color:%s}'],
         'testata_sfondo' => ['Sfondo della testata', 'html body .mcdx-testata{background:%s}'],
-        'testata_testo'  => ['Testo e menu della testata', 'html body .mcdx-testata,html body .mcdx-testata a{color:%s}'],
+        'testata_testo'  => ['Testo e menu della testata', 'html body .mcdx-testata,html body .mcdx-testata a,html body .mcdx-testata button{color:%s}'],
         'piede_sfondo'   => ['Sfondo del piè di pagina', 'html body .mcdx-piede-sito{background:%s}'],
         'piede_testo'    => ['Testo del piè di pagina', 'html body .mcdx-piede-sito,html body .mcdx-piede-sito a,html body .mcdx-piede-sito p{color:%s}'],
     ];
