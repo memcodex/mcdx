@@ -1148,7 +1148,9 @@ def _builder(self, corpo_cls):
             continue
         # anche una pagina «speciale» (struttura diversa dalle interne), se è fatta tutta di mattoni:
         # le sue sezioni si modificano come le altre invece di restare in un modello fisso
-        pg["builder"] = {"content": [{"type": i, "props": dict(per_id[i].get("predefiniti", {}), id="%s-%d" % (i, k + 1))}
+        # i testi e le immagini di QUESTA pagina (non quelli della prima pagina dove compare il mattone)
+        vp = det.get("valori", {}).get(src) or []
+        pg["builder"] = {"content": [{"type": i, "props": dict(per_id[i].get("predefiniti", {}), **(vp[k] if k < len(vp) else {}), id="%s-%d" % (i, k + 1))}
                                      for k, i in enumerate(ids)], "root": {"props": {}}}
         pg["modello"] = "page-builder"
         pg["contenuto"] = ""
@@ -1946,8 +1948,18 @@ foreach ($c['pagine'] as $p) {
     if ($p['modello']) update_post_meta($id, '_wp_page_template', $p['modello']); else delete_post_meta($id, '_wp_page_template');
     // pagina composta dai mattoni: blocchi «Sezioni del sito» di Gutenberg (solo per le pagine nuove: quelle esistenti
     // le modifica chi gestisce il sito). Le pagine nel vecchio formato delle sezioni diventano blocchi qui sotto.
-    if (!empty($p['builder']) && !$old) update_post_meta($id, '_mcdx_builder', wp_slash(wp_json_encode($p['builder'])));
+    // pagina già installata e mai modificata (impronta uguale, o salvata solo al momento dell'installazione): prende le
+    // sezioni nuove del template. Quelle modificate da chi gestisce il sito non si toccano.
+    $intatta = false;
+    if ($old && !empty($p['builder'])) {
+        $imp = get_post_meta($id, '_mcdx_impronta', true);
+        $intatta = $imp !== '' ? $imp === md5($old->post_content)
+                               : abs(strtotime($old->post_modified_gmt) - strtotime($old->post_date_gmt)) < 300;
+        if ($intatta) echo 'Pagina aggiornata dal template: ' . $p['slug'] . "\n";
+    }
+    if (!empty($p['builder']) && (!$old || $intatta)) update_post_meta($id, '_mcdx_builder', wp_slash(wp_json_encode($p['builder'])));
     if (function_exists('mcdx_converti_sezioni') && get_post_meta($id, '_mcdx_builder', true) !== '') mcdx_converti_sezioni($id);
+    if (!$old || $intatta) { clean_post_cache($id); update_post_meta($id, '_mcdx_impronta', md5((string) get_post_field('post_content', $id, 'raw'))); }
     foreach ($p['campi'] as $k => $v) { update_post_meta($id, $k, $v); update_post_meta($id, '_' . $k, 'field_mcdx_page_' . $k); }
     $ids[$p['slug']] = $id;
     $ruolo = $p['ruolo'] ?? 'pagina';

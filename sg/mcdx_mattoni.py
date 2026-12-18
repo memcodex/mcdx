@@ -576,8 +576,10 @@ def estrai(cartella, dettagli=None):
     mattoni, visti, nomi = [], {}, set()
     comp = dettagli.setdefault("composizioni", {}) if dettagli is not None else {}
     incomplete = dettagli.setdefault("incomplete", set()) if dettagli is not None else set()
+    vals = dettagli.setdefault("valori", {}) if dettagli is not None else {}   # pagina → i valori di ogni sua sezione, in ordine
     for p in ordine:
         comp[p] = []
+        vals[p] = []
         for sez, interno in candidati(pagine[p]):
             pos = {"pagina": p + ".html", "riga": sez.sourceline or 1, "colonna": sez.sourcepos or 0, "tag": sez.name}
             if not interno and (sez.find(attrs={"data-mcdx": re.compile(r"^(elenco|ultimi|correlati)$")}) is not None or sez.get("data-mcdx") in ("elenco", "ultimi")):
@@ -615,6 +617,7 @@ def estrai(cartella, dettagli=None):
                 visti[impronta]["posizioni"].append(pos)
                 if not interno:
                     comp[p].append(visti[impronta]["id"])
+                    vals[p].append(valori)
                 continue
             if tipo == "statico":
                 nome = nome_mattone(sez, len(mattoni) + 1)
@@ -632,6 +635,7 @@ def estrai(cartella, dettagli=None):
             mattoni.append(m)
             if not interno:
                 comp[p].append(m["id"])
+                vals[p].append(valori)
     for m in mattoni:   # dato solo per gli strumenti: non serve a MCDX Pages
         m.setdefault("posizioni", [])
     return mattoni
