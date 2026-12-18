@@ -945,6 +945,23 @@ Text Domain: %s
 .wp-block-image img { max-width: 100%%; height: auto; }
 .mcdx-parte, .mcdx-form, .mcdx-home { display: contents; }
 .mcdx-logo { max-height: 2.5rem; width: auto; vertical-align: middle; }
+/* sottomenu (Aspetto → Menu): a tendina sul computer, rientrati sotto la voce sul telefono */
+.mcdx-ha-sottomenu { position: relative; }
+.mcdx-ha-sottomenu > a::after { content: ""; display: inline-block; width: .38em; height: .38em; margin-left: .45em; border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0; transform: translateY(-.2em) rotate(45deg); opacity: .7; }
+.mcdx-sottomenu { list-style: none; margin: 0; padding: .4rem 0; position: absolute; top: 100%%; left: -.75rem; min-width: 13rem; z-index: 60;
+  display: none; flex-direction: column; gap: 0; background: var(--sfondo, #fff); color: var(--testo, #141414);
+  border: 1px solid rgba(0,0,0,.1); border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.08); }
+.mcdx-sottomenu .mcdx-sottomenu { top: -.4rem; left: 100%%; }
+.mcdx-ha-sottomenu:hover > .mcdx-sottomenu, .mcdx-ha-sottomenu:focus-within > .mcdx-sottomenu { display: flex; }
+.mcdx-sottomenu a { display: block; padding: .45rem 1rem; color: inherit !important; white-space: nowrap; text-decoration: none; }
+.mcdx-sottomenu a:hover, .mcdx-sottomenu a[aria-current] { background: rgba(0,0,0,.05); }
+@media (max-width: 720px) {
+  .mcdx-sottomenu, .mcdx-sottomenu .mcdx-sottomenu { position: static; display: flex; min-width: 0; padding: 0 0 0 1rem; background: none; color: inherit;
+    border: 0; box-shadow: none; }
+  .mcdx-sottomenu a { color: inherit !important; white-space: normal; }
+  .mcdx-ha-sottomenu > a::after { display: none; }
+}
 /* menu sul telefono aggiunto da MCDX quando il template non ne ha uno (testata .mcdx-menu-auto) */
 .mcdx-menu-auto .mcdx-menu-apri { display: none; width: 44px; height: 44px; place-items: center; padding: 0; margin-left: auto; border: 0;
   background: none; color: inherit; cursor: pointer; }
@@ -1523,13 +1540,24 @@ function mcdx_menu($attrs) {
     $voci = !empty($loc[$luogo]) ? wp_get_nav_menu_items($loc[$luogo]) : [];
     $qui = trailingslashit(home_url(add_query_arg([], $GLOBALS['wp']->request ?? '')));
     $c = function ($v) { $v = trim((string) $v); return $v === '' ? '' : ' class="' . esc_attr($v) . '"'; };
-    $out = '<ul' . $c($attrs['ul'] ?? '') . '>';
-    foreach ($voci ?: [] as $v) {
-        if ($v->menu_item_parent) continue;
+    // voci con sottomenu (Aspetto → Menu, voci spostate a destra): un <ul class="mcdx-sottomenu"> dentro la voce
+    $figli = [];
+    foreach ($voci ?: [] as $v) $figli[(int) $v->menu_item_parent][] = $v;
+    $voce = function ($v, $liv) use (&$voce, $figli, $qui, $c, $attrs) {
+        $sotto = $liv < 3 ? ($figli[(int) $v->ID] ?? []) : [];
         $att = trailingslashit($v->url) === $qui;
-        $out .= '<li' . $c($attrs['li'] ?? '') . '><a' . $c(($attrs['a'] ?? '') . ($att ? ' active' : ''))
-              . ($att ? ' aria-current="page"' : '') . ' href="' . esc_url($v->url) . '">' . esc_html($v->title) . '</a></li>';
-    }
+        $h = '';
+        foreach ($sotto as $f) { list($hf, $af) = $voce($f, $liv + 1); $h .= $hf; $att = $att || $af; }
+        $li = trim(($liv === 0 ? ($attrs['li'] ?? '') : '') . ($sotto ? ' mcdx-ha-sottomenu' : ''));
+        $a = $liv === 0 ? ($attrs['a'] ?? '') : '';
+        $qui_v = trailingslashit($v->url) === $qui;
+        $out = '<li' . $c($li) . '><a' . $c($a . ($att && $liv === 0 ? ' active' : '')) . ($qui_v ? ' aria-current="page"' : '')
+             . ($sotto ? ' aria-haspopup="true"' : '') . ' href="' . esc_url($v->url) . '">' . esc_html($v->title) . '</a>'
+             . ($sotto ? '<ul class="mcdx-sottomenu">' . $h . '</ul>' : '') . '</li>';
+        return [$out, $att];
+    };
+    $out = '<ul' . $c($attrs['ul'] ?? '') . '>';
+    foreach ($figli[0] ?? [] as $v) $out .= $voce($v, 0)[0];
     // sito multilingue (Polylang, mcdx wp-lang): le altre lingue in fondo al menu principale
     if ($luogo === 'principale' && function_exists('pll_the_languages')) {
         foreach ((array) pll_the_languages(['raw' => 1, 'hide_if_empty' => 0, 'hide_if_no_translation' => 0]) as $l) {
