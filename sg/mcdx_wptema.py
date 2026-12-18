@@ -176,7 +176,8 @@ class Tema:
         if m in ("modulo:contatti", "newsletter", "commenti"):
             return grezzo(self.html(e))
         if ctx.get("singola") and (e.find(attrs={"data-mcdx": SINGOLA_DATI}) or SINGOLA_DATI.match(m or "")) \
-                and not e.find(attrs={"data-mcdx": "testo"}) and e.get("data-mcdx") != "testo":
+                and not e.find(attrs={"data-mcdx": "testo"}) and e.get("data-mcdx") != "testo" \
+                and not e.find(attrs={"data-mcdx": re.compile(r"^(ultimi|correlati|elenco)")}):   # una colonna di altri articoli non è la testata
             return self.dinamico(e, ctx)   # testata dell'articolo: titolo, sottotitolo, meta, immagine
         if ctx.get("pagina") and (e.find("h1") is not None or e.name == "h1") and not e.find(attrs={"data-mcdx": "testo"}) \
                 and e.get("data-mcdx") != "testo" and not e.find("nav"):
@@ -1436,7 +1437,10 @@ function mcdx_valore($chiave, $post) {
         case 'link': return $post ? esc_url(get_permalink($post)) : '#';
         case 'data': return $post ? esc_html(get_the_date('', $post)) : '';
         case 'data_iso': return $post ? esc_attr(get_the_date('Y-m-d', $post)) : '';
-        case 'riassunto': return $post ? esc_html(get_the_excerpt($post)) : '';
+        case 'riassunto':   // nella pagina dell'articolo solo il riassunto scritto a mano (quello automatico ripete l'inizio del testo)
+            if (!$post) return '';
+            if (is_singular() && get_queried_object_id() === (int) $post->ID) return esc_html(trim((string) $post->post_excerpt));
+            return esc_html(get_the_excerpt($post));
         case 'autore': return $post ? esc_html(get_the_author_meta('display_name', $post->post_author)) : '';
         case 'autore_link': return $post ? esc_url(get_author_posts_url($post->post_author)) : '#';
         case 'immagine':
