@@ -781,8 +781,10 @@ CSS_SITO = """.mcdx-colonne { display: grid; gap: var(--mcdx-colonne-spazio, 2re
 @media (max-width: 760px) { .mcdx-colonne { grid-template-columns: minmax(0, 1fr); } }
 .mcdx-sfondo { background-size: cover; background-position: center; background-repeat: no-repeat; }
 .mcdx-sfondo-pieno > :is(section, div, article, header, aside) { background: transparent !important; }   /* lo sfondo scelto non resta sotto quello del template */
-.mcdx-sp-piccolo { padding-block: 1.5rem; } .mcdx-sp-medio { padding-block: 3rem; } .mcdx-sp-grande { padding-block: 6rem; }
-.mcdx-sfondo:is(.mcdx-sp-piccolo, .mcdx-sp-medio, .mcdx-sp-grande) > :is(section, div, article, header, aside) { padding-block: 0 !important; }   /* lo spazio scelto sostituisce quello del template */
+/* spazio scelto: sostituisce quello del template, dentro la sezione (così il suo sfondo resta attorno al contenuto) */
+.mcdx-sp-piccolo { --mcdx-sp: 1.5rem; } .mcdx-sp-medio { --mcdx-sp: 3rem; } .mcdx-sp-grande { --mcdx-sp: 6rem; }
+.mcdx-sfondo:is(.mcdx-sp-piccolo, .mcdx-sp-medio, .mcdx-sp-grande) > :is(section, div, article, header, aside) { padding-block: var(--mcdx-sp) !important; }
+.mcdx-sfondo:is(.mcdx-sp-piccolo, .mcdx-sp-medio, .mcdx-sp-grande) > :not(section, div, article, header, aside) { margin-block: var(--mcdx-sp); }
 .mcdx-chiaro { color: #fff; } .mcdx-chiaro :is(div, section, article, h1, h2, h3, h4, h5, h6, p, li, a:not(.btn), span, blockquote, figcaption, strong, em, time) { color: inherit !important; }
 .mcdx-testo-semplice { max-width: 760px; margin-inline: auto; padding-inline: 1rem; }
 .mcdx-colonne .mcdx-testo-semplice { max-width: none; padding-inline: 0; }
