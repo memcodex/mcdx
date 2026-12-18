@@ -66,7 +66,13 @@ add_action('enqueue_block_editor_assets', function () {
         $lista[] = ['nome' => mcdx_blocco_nome($id), 'titolo' => $m['nome'] ?? $id, 'tipo' => $m['tipo'] ?? 'statico',
                     'categoria' => $m['categoria'] ?? '', 'campi' => $m['campi'] ?? [], 'predefiniti' => $m['predefiniti'] ?? []];
     }
-    $dati = ['mattoni' => $lista, 'colori' => mcdx_builder_colori(), 'tema' => get_theme_file_uri()];
+    // immagini nei file del tema (quelle del template): si scelgono come «tema:percorso», senza passare dai media
+    $dir = get_theme_file_path();
+    $img = [];
+    foreach (['immagini', 'images', 'img', 'assets/img', 'assets/images', 'assets'] as $c) {
+        foreach (glob($dir . '/' . $c . '/*.{svg,png,jpg,jpeg,webp,gif,avif}', GLOB_BRACE) ?: [] as $f) $img[] = 'tema:' . $c . '/' . basename($f);
+    }
+    $dati = ['mattoni' => $lista, 'colori' => mcdx_builder_colori(), 'tema' => get_theme_file_uri(), 'immagini' => array_values(array_unique($img))];
     wp_add_inline_script('mcdx-sezioni', 'window.mcdxBlocchi = ' . wp_json_encode($dati) . ';', 'before');
     // nell'anteprima i link non portano via dall'editor
     wp_add_inline_style('wp-edit-blocks', '[data-type^="mcdx-sezione/"] a{pointer-events:none}.mcdx-blocco-vuoto{padding:2rem;border:1px dashed #ccc;text-align:center}');

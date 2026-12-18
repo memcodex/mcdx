@@ -20,7 +20,18 @@
           allowedTypes: ["image"], onSelect: function (m) { set(m.url); },
           render: function (o) { return el(C.Button, { variant: "secondary", onClick: o.open }, val ? __("Cambia immagine") : __("Scegli immagine")); }
         })),
-      val ? el(C.Button, { variant: "link", isDestructive: true, onClick: function () { set(""); }, style: { marginLeft: "8px" } }, __("Togli")) : null);
+      val ? el(C.Button, { variant: "link", isDestructive: true, onClick: function () { set(""); }, style: { marginLeft: "8px" } }, __("Togli")) : null,
+      (D.immagini || []).length ? el(C.Dropdown, {
+        renderToggle: function (o) { return el(C.Button, { variant: "link", onClick: o.onToggle, style: { display: "block", marginTop: "6px" } }, __("Immagini del tema")); },
+        renderContent: function (o) {
+          return el("div", { style: { display: "grid", gridTemplateColumns: "repeat(3, 80px)", gap: "6px", padding: "8px", maxHeight: "320px", overflowY: "auto" } },
+            D.immagini.map(function (v) {
+              return el("button", { key: v, type: "button", title: v.slice(5), onClick: function () { set(v); o.onClose(); },
+                style: { padding: 0, border: v === val ? "2px solid #3858e9" : "1px solid #ddd", borderRadius: "4px", background: "#f6f6f6", cursor: "pointer", height: "64px" } },
+                el("img", { src: tema(v), alt: "", style: { width: "100%", height: "100%", objectFit: "contain", display: "block" } }));
+            }));
+        }
+      }) : null);
   }
 
   // un campo nella barra laterale, secondo il suo tipo
