@@ -1894,13 +1894,22 @@ if ($pt !== 'post' && get_option('mcdx_tipo_voci') !== $pt) {
     if ($vecchi) echo 'Articoli spostati nel tipo ' . $pt . ': ' . count($vecchi) . "\n";
     update_option('mcdx_tipo_voci', $pt);
 }
+// esempi, pagine e menu si creano una volta sola: a ogni pubblicazione del tema non tornano quelli cancellati
+// e il menu resta quello sistemato in Aspetto → Menu. Siti già installati prima di questo registro: tutto già fatto.
+$gia_installato = (bool) array_filter(array_keys($c['menu']), function ($l) { return (bool) wp_get_nav_menu_object('Menu ' . $l); });
+$fatti = get_option('mcdx_installati');
+if (!is_array($fatti)) $fatti = $gia_installato ? ['articoli' => array_keys($c['articoli']), 'pagine' => array_column($c['pagine'], 'slug'), 'menu' => array_keys($c['menu'])]
+                                                : ['articoli' => [], 'pagine' => [], 'menu' => []];
 foreach ($c['articoli'] as $i => $a) {
+    $tolto = in_array($i, $fatti['articoli'], true);
     if ($gia = get_posts(['post_type' => $pt, 'post_status' => 'any', 'meta_key' => '_mcdx_esempio', 'meta_value' => $i, 'fields' => 'ids'])) {
         // esempio già presente (tema reinstallato): completa campi e tassonomie mancanti, senza toccare il resto
         foreach ($a['campi'] ?? [] as $k => $v) if (get_post_meta($gia[0], $k, true) === '') { update_post_meta($gia[0], $k, $v); update_post_meta($gia[0], '_' . $k, 'field_mcdx_post_' . $k); }
         foreach ($a['termini'] ?? [] as $t => $nomi) if (taxonomy_exists($t) && !wp_get_object_terms($gia[0], $t, ['fields' => 'ids'])) wp_set_object_terms($gia[0], $nomi, $t);
         continue;
     }
+    if ($tolto) continue;   // installato una volta e poi cancellato: resta cancellato
+    $fatti['articoli'][] = $i;
     $uid = 1;
     if (!empty($a['autore'])) {
         $login = sanitize_user(sanitize_title($a['autore']), true);
@@ -1931,6 +1940,8 @@ kses_remove_filters();   // la home contiene i blocchi del tema (sezioni, cicli)
 update_option('show_on_front', 'posts'); update_option('page_on_front', 0); update_option('page_for_posts', 0);
 foreach ($c['pagine'] as $p) {
     $old = get_page_by_path($p['slug'], OBJECT, 'page');
+    if (!$old && in_array($p['slug'], $fatti['pagine'], true)) continue;   // cancellata dopo l'installazione: resta cancellata
+    if (!$old) $fatti['pagine'][] = $p['slug'];
     $id = $old ? $old->ID : wp_insert_post(['post_type' => 'page', 'post_name' => $p['slug'], 'post_title' => $p['titolo'], 'post_status' => 'publish', 'post_content' => wp_slash(mcdx_media($p['contenuto']))]);
     if ($p['modello']) update_post_meta($id, '_wp_page_template', $p['modello']); else delete_post_meta($id, '_wp_page_template');
     // pagina composta dai mattoni: blocchi «Sezioni del sito» di Gutenberg (solo per le pagine nuove: quelle esistenti
@@ -1950,8 +1961,14 @@ if (function_exists('mcdx_converti_sezioni')) {
     if ($conv) echo 'Pagine nel vecchio formato passate a Gutenberg: ' . $conv . "\n";
 }
 foreach ($c['menu'] as $luogo => $voci) {
-    $m = wp_get_nav_menu_object('Menu ' . $luogo) ?: wp_get_nav_menu_object(wp_create_nav_menu('Menu ' . $luogo));
-    foreach (wp_get_nav_menu_items($m->term_id) ?: [] as $x) wp_delete_post($x->ID, true);
+    $m = wp_get_nav_menu_object('Menu ' . $luogo);
+    if ($m || in_array($luogo, $fatti['menu'], true)) {   // il menu c'è già (o è stato tolto): non si tocca
+        $loc = get_theme_mod('nav_menu_locations') ?: [];
+        if ($m && empty($loc[$luogo])) { $loc[$luogo] = $m->term_id; set_theme_mod('nav_menu_locations', $loc); }
+        continue;
+    }
+    $fatti['menu'][] = $luogo;
+    $m = wp_get_nav_menu_object(wp_create_nav_menu('Menu ' . $luogo));
     foreach ($voci as $v) {
         $slug = trim($v['url'], '/');
         $args = ['menu-item-title' => $v['titolo'], 'menu-item-status' => 'publish'];
@@ -1963,7 +1980,8 @@ foreach ($c['menu'] as $luogo => $voci) {
     $loc[$luogo] = $m->term_id;
     set_theme_mod('nav_menu_locations', $loc);
 }
-if (!empty($c['sito'])) update_option('blogname', $c['sito']);
+update_option('mcdx_installati', $fatti, false);
+if (!empty($c['sito']) && !$gia_installato) update_option('blogname', $c['sito']);
 flush_rewrite_rules();
 echo "Tema %(slug)s attivo: " . count($c['articoli']) . " articoli, " . count($c['pagine']) . " pagine, menu\n";
 """
