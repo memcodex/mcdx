@@ -23,6 +23,7 @@
 #    mcdx list                       elenco siti e stato
 #    mcdx version                    versione di MCDX Server installata
 #    mcdx data                       dove stanno i dati: fuso orario, regola DATI=ue, servizi esterni usati dai siti
+#    mcdx data provider "Nome"       fornitore del server (es. Hexabyte), usato dalle pagine privacy dei siti
 #    mcdx info    <dominio>          dettagli e credenziali DB
 #    mcdx ssl     <dominio>          riprova a ottenere il certificato HTTPS
 #    mcdx clone   <sorgente> <nuovo-dominio> [--php X.Y] [--no-ssl] [--no-auth]
@@ -4487,8 +4488,19 @@ cache_wp() {  # sito WordPress caricato: regola di cache + plugin che chiede lo 
 
 cmd_dati() {  # dove stanno i dati dei siti di questo server, e se rispettano DATI=ue
   local f fuori=0 riga
+  if [[ "${1:-}" == provider ]]; then   # mcdx data provider "Nome": fornitore del server (pagine privacy dei siti)
+    local nome="${2:-}" conf="${CONF_DIR}/mcdx.conf"
+    nome="$(sed 's#[^A-Za-z0-9 .:/_&()-]##g' <<<"$nome")"
+    touch "$conf"
+    sed -i '/^PROVIDER=/d' "$conf"
+    [[ -n "$nome" ]] && printf 'PROVIDER=%q\n' "$nome" >> "$conf"
+    PROVIDER="$nome"
+    cmd_plugins_refresh
+    log "Fornitore del server: ${nome:-non indicato}"
+    return 0
+  fi
   echo "Fuso orario:  ${TIMEZONE}   (TIMEZONE= in ${CONF_DIR}/mcdx.conf)"
-  echo "Server:       ${PROVIDER:-fornitore non indicato}   (PROVIDER= in ${CONF_DIR}/mcdx.conf: lo usano le pagine privacy dei siti)"
+  echo "Server:       ${PROVIDER:-fornitore non indicato}   (mcdx data provider Nome: lo usano le pagine privacy dei siti)"
   if dati_ue; then echo "Regola:       DATI=ue, solo servizi con i dati nell'Unione Europea"; else echo "Regola:       nessuna (DATI=ue in ${CONF_DIR}/mcdx.conf per tenere tutto in UE)"; fi
   if [[ -f "$FORMS_CONF" ]]; then
     if grep -q '^FORMS_BACKEND=scaleway' "$FORMS_CONF"; then echo "Moduli:       Scaleway (UE)"; else echo "Moduli:       Cloudflare Workers + D1 (USA)"; fuori=$((fuori+1)); fi
