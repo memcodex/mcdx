@@ -37,7 +37,7 @@ mcdx snap list example.com
 mcdx snap restore example.com last
 ```
 
-`mcdx snap-plugin <domain> on` adds snapshots to the WordPress admin.
+`mcdx snap-plugin <domain> on` adds snapshots to the WordPress admin. When the server finishes a restore, the next admin page shows the result, also after a new login; with the server SMTP (`mcdx email smtp`) the user who asked also gets it by email.
 
 ## A new server
 

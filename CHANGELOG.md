@@ -13,7 +13,7 @@ First public release of MCDX JAM Suite: MCDX Server, MCDX Sites and MCDX Pages.
   WordPress; «Your sites» page; automatic sleep of unused CMSs; `mcdx access user` to manage one person
   (e.g. an agency) across many sites.
 - Encrypted restic backups to one or more S3 destinations, status per site in the WordPress dashboard,
-  `mcdx recover` to rebuild a whole server, snapshots from WordPress.
+  `mcdx recover` to rebuild a whole server, snapshots from WordPress (the result of a restore shows in the admin and, with the server SMTP, arrives by email).
 - WordPress updates on request with a backup first (`mcdx wp-update`); automatic updates off by default.
 - Outgoing email via SMTP; forms received on the server, on Scaleway or on Cloudflare; WordPress email
   through the server SMTP via a local relay (`mcdx email wordpress`).

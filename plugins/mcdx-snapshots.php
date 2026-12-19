@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Istantanee del sito
  * Description: Crea e ripristina istantanee di file e database. Le operazioni le esegue il server (mcdx).
- * Version: 1.0
+ * Version: 1.1
  * Author: Memcodex – https://mcdx.dev
  * License: GPL-2.0-or-later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -19,6 +19,33 @@ add_action('admin_bar_menu', function ($bar) {
     $bar->add_node(array('id' => 'mcdx-snap', 'title' => 'Istantanee',
         'href' => admin_url('tools.php?page=mcdx-istantanee')));
 }, 90);
+
+// esito delle operazioni chieste dal pannello: avviso alla prima pagina della bacheca dopo la fine, anche dopo un
+// nuovo accesso (il ripristino del database riporta indietro anche le sessioni). L'ultimo esito visto sta nella
+// cartella del server, non nel database, così il ripristino non lo cancella.
+add_action('admin_notices', function () {
+    if (!current_user_can('manage_options')) { return; }
+    $st = mcdx_snap_status();
+    if (!$st || empty($st['cronologia'])) { return; }
+    $me = wp_get_current_user()->user_login;
+    $file = MCDX_SNAP_DIR . '/visto-' . md5($me);
+    $chiave = function ($h) { return md5($h['data'] . '|' . $h['utente'] . '|' . $h['azione'] . '|' . $h['esito'] . '|' . $h['dettaglio']); };
+    $ultimo = is_readable($file) ? trim((string) file_get_contents($file)) : '';
+    $nuovi = array();
+    foreach ($st['cronologia'] as $h) {   // dalla più recente
+        if ($ultimo === '' || $chiave($h) === $ultimo) { break; }
+        if ($h['utente'] === $me && (strpos($h['azione'], 'ripristino') === 0 || $h['esito'] !== 'ok')) { $nuovi[] = $h; }
+    }
+    @file_put_contents($file, $chiave($st['cronologia'][0]), LOCK_EX);
+    foreach (array_reverse($nuovi) as $h) {
+        $ok = $h['esito'] === 'ok';
+        $f = strpos($h['azione'], 'istantanea') === 0 ? 'a' : 'o';   // istantanea creata, ripristino completato
+        $testo = ucfirst($h['azione']) . ($ok ? ' completat' . $f : ($h['esito'] === 'rifiutato' ? ' rifiutat' . $f : ' non riuscit' . $f));
+        printf('<div class="notice notice-%s is-dismissible"><p><strong>%s</strong> (%s): %s. <a href="%s">Istantanee</a></p></div>',
+            $ok ? 'success' : 'error', esc_html($testo), esc_html($h['data']), esc_html($h['dettaglio']),
+            esc_url(admin_url('tools.php?page=mcdx-istantanee')));
+    }
+});
 
 function mcdx_snap_status() {
     $f = MCDX_SNAP_DIR . '/status.json';

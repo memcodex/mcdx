@@ -37,7 +37,7 @@ mcdx snap list esempio.it
 mcdx snap restore esempio.it last
 ```
 
-`mcdx snap-plugin <dominio> on` porta le istantanee anche nel pannello di WordPress.
+`mcdx snap-plugin <dominio> on` porta le istantanee anche nel pannello di WordPress. Quando il server ha finito un ripristino, la prima pagina della bacheca mostra l'esito, anche dopo un nuovo accesso; con l'SMTP del server (`mcdx email smtp`) chi l'ha chiesto lo riceve anche per email.
 
 ## Un server nuovo
 

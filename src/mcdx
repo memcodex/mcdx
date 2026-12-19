@@ -3160,6 +3160,25 @@ snap_hist() {  # $1 azione, $2 esito, $3 dettaglio
   chown "${SITE_USER}:${SITE_USER}" "${q}/history.log"; chmod 640 "${q}/history.log"
 }
 
+snap_mail() {  # $1 utente di WordPress, $2 azione, $3 esito, $4 dettaglio: email con l'esito a chi l'ha chiesta dal pannello
+  [[ -f "$SMTP_CONF" && -x /usr/sbin/sendmail ]] || return 0   # senza l'SMTP del server (mcdx email smtp) resta l'avviso in bacheca
+  local to; to="$(wp_site user get "$1" --field=user_email 2>/dev/null)" || return 0
+  [[ "$to" =~ ^[^[:space:]@\"\'\<\>]+@[^[:space:]@\"\'\<\>]+$ ]] || return 0
+  local esito; case "$3" in ok) esito="completato" ;; rifiutato) esito="rifiutato" ;; *) esito="non riuscito" ;; esac
+  /usr/sbin/sendmail -t <<MAIL >/dev/null 2>&1 || true
+To: ${to}
+Subject: ${D}: ${2} ${esito}
+Content-Type: text/plain; charset=UTF-8
+
+${D}: ${2} ${esito}.
+${4}
+
+Dettagli e cronologia: Strumenti > Istantanee, nella bacheca di WordPress.
+-- 
+MCDX
+MAIL
+}
+
 db_restore_allowed() {  # niente ripristino del database dal pannello su un negozio aperto al pubblico
   [[ "$ALLOW_SHOP_DB_RESTORE" == 1 ]] && return 0
   grep -qx 'db-restore=1' "${SNAPPLUG_DIR}/${D}" 2>/dev/null && return 0   # abilitato esplicitamente
@@ -3321,12 +3340,18 @@ PY
         ripristina)
           if [[ "$y" == tutto ]] && ! db_restore_allowed; then
             ( SNAP_USER="$user"; snap_hist "ripristino" "rifiutato" "${x}: database non ripristinabile dal pannello su un negozio aperto al pubblico" )
+            snap_mail "$user" "ripristino" "rifiutato" "${x}: il database non si ripristina dal pannello su un negozio aperto al pubblico."
           elif [[ "$x" =~ ^[0-9a-f]{8,64}$ && "$y" != tutto ]]; then
             ( SNAP_USER="$user"; snap_hist "ripristino" "rifiutato" "${x}: dal bucket solo file e database insieme" )
+            snap_mail "$user" "ripristino" "rifiutato" "${x}: dal bucket si ripristinano solo file e database insieme."
           else
             local opt=(); [[ "$y" == file ]] && opt=(--files)
-            ( SNAP_USER="$user"; cmd_snap_restore "$x" "${opt[@]}" --yes ) >/dev/null 2>&1 \
-              || ( SNAP_USER="$user"; snap_hist "ripristino" "errore" "${x}" )
+            if ( SNAP_USER="$user"; cmd_snap_restore "$x" "${opt[@]}" --yes ) >/dev/null 2>&1; then
+              snap_mail "$user" "ripristino" "ok" "Istantanea ${x} ($([[ "$y" == tutto ]] && echo "file e database" || echo "solo codice e file"))."
+            else
+              ( SNAP_USER="$user"; snap_hist "ripristino" "errore" "${x}" )
+              snap_mail "$user" "ripristino" "errore" "Istantanea ${x}: controlla il sito. Prima del ripristino il server ha salvato lo stato precedente (mcdx snap list)."
+            fi
           fi ;;
       esac
       load_site "$(basename "$m")"
