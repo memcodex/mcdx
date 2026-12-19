@@ -290,6 +290,16 @@ def ricava(sezione, campi, valori):
 
     def foglia(c):
         """True se l'elemento è stato trasformato in campo (non serve scendere)"""
+        if c.get("data-mcdx-campo") and c.find(["p", "h2", "h3", "h4", "ul", "ol", "blockquote", "table"], recursive=False) is not None \
+                and c.find(attrs={"data-mcdx-campo": True}) is None:
+            # campo marcato che contiene paragrafi, titoli, elenchi: un unico testo formattato (es. privacy, condizioni)
+            b, et = etichetta(c, "testo", "Testo")
+            testo = interno(c)
+            n = campi.aggiungi(b, "ricco", et, testo)
+            valori[n] = testo
+            c.clear()
+            c.append("{{{%s}}}" % n)
+            return True
         if c.name == "img":
             b, et = etichetta(c, "immagine", "Immagine")
             n = campi.aggiungi(b, "immagine", et, url_tema(c.get("src", "")))
