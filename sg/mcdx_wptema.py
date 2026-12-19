@@ -1941,7 +1941,15 @@ if (!empty($c['icona']) && !get_option('site_icon')) {   // favicon del template
 kses_remove_filters();   // la home contiene i blocchi del tema (sezioni, cicli): va salvata così com'è
 update_option('show_on_front', 'posts'); update_option('page_on_front', 0); update_option('page_for_posts', 0);
 foreach ($c['pagine'] as $p) {
+    // un'immagine della libreria con lo stesso nome (es. jamstack.svg → «jamstack») si prenderebbe l'indirizzo della pagina,
+    // e la pagina finirebbe su «jamstack-2»: l'immagine cambia nome, la pagina torna al suo indirizzo
+    foreach (get_posts(['post_type' => 'attachment', 'name' => $p['slug'], 'post_status' => 'inherit', 'numberposts' => 1]) as $att)
+        wp_update_post(['ID' => $att->ID, 'post_name' => $p['slug'] . '-immagine']);
     $old = get_page_by_path($p['slug'], OBJECT, 'page');
+    if (!$old && ($x = get_page_by_path($p['slug'] . '-2', OBJECT, 'page')) && $x->post_title === $p['titolo']) {
+        wp_update_post(['ID' => $x->ID, 'post_name' => $p['slug']]);
+        $old = get_post($x->ID);
+    }
     if (!$old && in_array($p['slug'], $fatti['pagine'], true)) continue;   // cancellata dopo l'installazione: resta cancellata
     if (!$old) $fatti['pagine'][] = $p['slug'];
     $id = $old ? $old->ID : wp_insert_post(['post_type' => 'page', 'post_name' => $p['slug'], 'post_title' => $p['titolo'], 'post_status' => 'publish', 'post_content' => wp_slash(mcdx_media($p['contenuto']))]);
