@@ -25,8 +25,10 @@ In WordPress, **Appearance → Aspetto MCDX** changes the look without touching 
 | Fonts | template fonts, system fonts or fonts you upload (WOFF2, WOFF, TTF, OTF, up to 5 MB) |
 | Shapes | corners, spacing, sizes |
 | Backgrounds | site, header and footer background and text colour |
+| Header | transparent over the first section (home only or every page), solid again when scrolling |
+| Header icons | GitHub, LinkedIn, Instagram, Facebook, X, YouTube, TikTok, WhatsApp, Telegram, Bluesky, Mastodon, Threads, Pinterest, email, phone: next to the menu, only those you fill in |
 
-**Restore** goes back to the template's values.
+**Restore** goes back to the template's values. Header settings show on the site after saving, not in the live preview.
 
 ## Admin
 

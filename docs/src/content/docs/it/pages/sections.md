@@ -7,13 +7,16 @@ sidebar:
 
 ## Inserire
 
-Nell'editor a blocchi apri l'inseritore e scegli **Sezioni del sito**. Ogni sezione mostra un'anteprima
-del template.
+Nell'editor a blocchi apri l'inseritore e scegli **Sezioni del sito**. Passando sopra una sezione vedi l'anteprima,
+con i testi e le immagini del template.
 
 ## Modificare
 
 I campi della sezione sono nel pannello laterale: testi, immagini, link, voci degli elenchi.
 Gli elenchi si possono allungare e riordinare.
+
+Un campo immagine offre la libreria media e **Immagini del tema**: le illustrazioni che arrivano con il template,
+da scegliere senza caricarle.
 
 ## Sfondo e spazi
 
@@ -27,7 +30,7 @@ Il pannello **Sfondo e spazi** di ogni sezione:
 | Velo | strato scuro sopra l'immagine, 0–80% |
 | Posizione | in alto, al centro, in basso |
 | Fissa | immagine ferma mentre la pagina scorre |
-| Spazi | spazio sopra e sotto |
+| Spazi | piccolo, medio o grande: sostituisce lo spazio del template sopra e sotto, dentro la sezione |
 
 ## Pagine vecchie
 

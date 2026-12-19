@@ -7,13 +7,16 @@ sidebar:
 
 ## Insert
 
-In the block editor, open the inserter and choose **Sezioni del sito**. Each section shows a preview
-of the template.
+In the block editor, open the inserter and choose **Sezioni del sito**. Hover a section to see its preview,
+drawn with the template's texts and images.
 
 ## Edit
 
 The fields of the section are in the side panel: texts, images, links, list items.
 Lists can be extended and reordered.
+
+An image field offers the media library and **Immagini del tema**: the illustrations that come with the template,
+chosen without uploading them.
 
 ## Background and spacing
 
@@ -27,7 +30,7 @@ The **Sfondo e spazi** panel of each section:
 | Overlay | dark layer over the image, 0–80% |
 | Position | top, centre, bottom |
 | Fixed | image fixed while the page scrolls |
-| Spacing | space above and below |
+| Spacing | small, medium or large: replaces the template's own space above and below, inside the section |
 
 ## Older pages
 

@@ -25,8 +25,10 @@ In WordPress, **Aspetto → Aspetto MCDX** cambia la grafica senza toccare il co
 | Font | font del template, di sistema o caricati da te (WOFF2, WOFF, TTF, OTF, fino a 5 MB) |
 | Forme | angoli, spazi, dimensioni |
 | Sfondi | sfondo e colore del testo di sito, testata e piè di pagina |
+| Testata | trasparente sopra la prima sezione (solo home o tutte le pagine), di nuovo piena quando si scorre |
+| Icone nella testata | GitHub, LinkedIn, Instagram, Facebook, X, YouTube, TikTok, WhatsApp, Telegram, Bluesky, Mastodon, Threads, Pinterest, email, telefono: accanto al menu, solo quelle compilate |
 
-**Ripristina** torna ai valori del template.
+**Ripristina** torna ai valori del template. Le impostazioni della testata si vedono sul sito dopo il salvataggio, non nell'anteprima dal vivo.
 
 ## Amministrazione
 

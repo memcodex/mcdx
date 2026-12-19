@@ -38,6 +38,11 @@ First public release of MCDX JAM Suite: MCDX Server, MCDX Sites and MCDX Pages.
 - Every template section is a Gutenberg block («Sezioni del sito»), with a full-width page template.
 - Section backgrounds: colour with transparency, gradient, image with dark overlay, position, fixed.
 - Pages composed with the previous editor are converted to blocks automatically.
+- Section previews in the inserter; theme images next to the media library; section spacing that replaces the
+  template's own.
+- Aspetto MCDX: transparent header over the first section, icons next to the menu; sub-menus in generated themes.
+- Sample pages, posts and menus are installed once: later pushes keep your menu and your deletions, and update
+  only the sample pages nobody edited.
 
 **Experimental** (`src/experimental/`): Bunny CDN, AWS S3 + CloudFront, Scaleway Edge Services,
 edge VPS (`mcdx edge`) and Scaleway DNS with health checks (`mcdx dns`).
