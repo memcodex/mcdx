@@ -10,6 +10,12 @@
 if (!defined('ABSPATH')) { exit; }
 define('MCDX_STATIC_Q', '__QDIR__');
 define('MCDX_STATIC_SITE', '__SITE__');
+// dati per altri plugin (es. Memcodex Privacy): indirizzo pubblico, dove è servito, servizi del server
+define('MCDX_STATIC_URL', '__URL__');
+define('MCDX_CDN', '__CDN__');
+define('MCDX_MAIL_HOST', '__MAILHOST__');
+define('MCDX_PROVIDER', '__PROVIDER__');
+define('MCDX_FORMS', '__FORMS__');
 
 /* Modifiche da pubblicare.
    static-dirty: c'è qualcosa da pubblicare (dopo qualche minuto di calma).

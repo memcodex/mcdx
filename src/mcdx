@@ -4105,6 +4105,13 @@ static_plugin_write() {  # sul CMS caricato
   mkdir -p "$(dirname "$f")"
   plugin_src mcdx-static > "$f"
   sed -i "s#__QDIR__#$(static_qdir "$D")#; s#__SITE__#${STATIC_SITE}#" "$f"
+  # informazioni per i plugin del sito (nessun segreto): indirizzo pubblico, CDN, host SMTP, fornitore del server, moduli
+  local url="" cdn="server" mh="" fb=""
+  read -r url cdn < <( load_site "$STATIC_SITE" 2>/dev/null && echo "$(static_target_url) ${CDN:-server}" ) || true
+  [[ -f "$SMTP_CONF" ]] && mh="$(. "$SMTP_CONF" 2>/dev/null; echo "${MAIL_HOST:-}")"
+  [[ -f "$FORMS_CONF" ]] && { grep -q '^FORMS_BACKEND=scaleway' "$FORMS_CONF" && fb=scaleway || fb=server; }
+  local pulisci='s#[^A-Za-z0-9 .:/_-]##g'
+  sed -i "s#__URL__#$(sed "$pulisci" <<<"${url:-https://${STATIC_SITE}/}")#; s#__CDN__#$(sed "$pulisci" <<<"$cdn")#; s#__MAILHOST__#$(sed "$pulisci" <<<"$mh")#; s#__PROVIDER__#$(sed "$pulisci" <<<"${PROVIDER:-}")#; s#__FORMS__#${fb}#" "$f"
   mkdir -p "$(static_qdir "$D")"; chown -R "${SITE_USER}:${SITE_USER}" "$(static_qdir "$D")"
 }
 
@@ -4481,6 +4488,7 @@ cache_wp() {  # sito WordPress caricato: regola di cache + plugin che chiede lo 
 cmd_dati() {  # dove stanno i dati dei siti di questo server, e se rispettano DATI=ue
   local f fuori=0 riga
   echo "Fuso orario:  ${TIMEZONE}   (TIMEZONE= in ${CONF_DIR}/mcdx.conf)"
+  echo "Server:       ${PROVIDER:-fornitore non indicato}   (PROVIDER= in ${CONF_DIR}/mcdx.conf: lo usano le pagine privacy dei siti)"
   if dati_ue; then echo "Regola:       DATI=ue, solo servizi con i dati nell'Unione Europea"; else echo "Regola:       nessuna (DATI=ue in ${CONF_DIR}/mcdx.conf per tenere tutto in UE)"; fi
   if [[ -f "$FORMS_CONF" ]]; then
     if grep -q '^FORMS_BACKEND=scaleway' "$FORMS_CONF"; then echo "Moduli:       Scaleway (UE)"; else echo "Moduli:       Cloudflare Workers + D1 (USA)"; fuori=$((fuori+1)); fi
