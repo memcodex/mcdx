@@ -1998,6 +1998,16 @@ foreach ($c['pagine'] as $p) {
         $imp = get_post_meta($id, '_mcdx_impronta', true);
         $intatta = $imp !== '' ? $imp === md5($old->post_content)
                                : abs(strtotime($old->post_modified_gmt) - strtotime($old->post_date_gmt)) < 300;
+        // fatta solo di sezioni che il tema non ha più (template cambiato): non c'è niente da salvare, prende quelle nuove
+        if (!$intatta && function_exists('parse_blocks')) {
+            $vecchie = 0; $altro = false;
+            foreach (parse_blocks($old->post_content) as $b) {
+                if (empty($b['blockName'])) { if (trim($b['innerHTML']) !== '') $altro = true; continue; }
+                if (strpos($b['blockName'], 'mcdx-sezione/') === 0 && !WP_Block_Type_Registry::get_instance()->is_registered($b['blockName'])) $vecchie++;
+                else $altro = true;
+            }
+            if ($vecchie && !$altro) { $intatta = true; echo 'Pagina rifatta dal template (le sue sezioni non sono più nel tema): ' . $p['slug'] . "\n"; }
+        }
         if ($intatta) echo 'Pagina aggiornata dal template: ' . $p['slug'] . "\n";
     }
     if (!empty($p['builder']) && (!$old || $intatta)) update_post_meta($id, '_mcdx_builder', wp_slash(wp_json_encode($p['builder'])));
