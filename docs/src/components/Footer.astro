@@ -1,0 +1,15 @@
+---
+// piè di pagina di Starlight con i link a privacy e cookie (pagine di mcdx.dev)
+import Default from '@astrojs/starlight/components/Footer.astro';
+const it = Astro.currentLocale === 'it';
+---
+<Default {...Astro.props}><slot /></Default>
+<p class="mcdx-legale">
+  © 2026 MEMCODEX di Matteo Mantovani ·
+  <a href="https://mcdx.dev/privacy/">{it ? 'Privacy' : 'Privacy'}</a> ·
+  <a href="https://mcdx.dev/cookies/">{it ? 'Cookie' : 'Cookies'}</a>
+</p>
+<style>
+  .mcdx-legale { margin-top: 1.5rem; font-size: var(--sl-text-xs); color: var(--sl-color-gray-3); }
+  .mcdx-legale a { color: inherit; }
+</style>

@@ -17,6 +17,7 @@ export default defineConfig({
       social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/memcodex/mcdx' }],
       editLink: { baseUrl: 'https://github.com/memcodex/mcdx/edit/main/docs/' },
       customCss: ['./src/styles/mcdx.css'],
+      components: { Footer: './src/components/Footer.astro' },
       lastUpdated: true,
       sidebar: [
         { label: 'Getting started', translations: { it: 'Per iniziare' }, items: [{ autogenerate: { directory: 'start' } }] },
