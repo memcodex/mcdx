@@ -13563,7 +13563,7 @@ case "$cmd" in
   dns)        cmd_dns "$@" ;;
   bunny)      cmd_bunny "$@" ;;
   cache)   cmd_cache   "$@" ;;
-  data|dati) cmd_dati ;;
+  data|dati) cmd_dati "$@" ;;
   redirect) cmd_redirect "$@" ;;
   export-plugin|migrate-plugin) cmd_export_plugin "$@" ;;
   version|--version) echo "MCDX Server – mcdx ${MCDX_VERSION}${MCDX_BUILD:+ (pacchetto ${MCDX_BUILD})}" ;;
