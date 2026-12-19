@@ -822,6 +822,13 @@ class Tema:
                 contenuto = "\n".join(x for x in (self.converti(c, {"contenuto": True}) for c in principale.children) if x)
                 principale["data-mcdx"] = "testo"
             nome_m = "page" if n in comuni else "page-" + ph.slugify(n)
+            sezioni = principale is None or principale.find_parent(attrs={"data-mcdx-mattone": True}) is not None
+            if n in comuni and n == comuni[0] and sezioni:
+                # pagina interna fatta tutta di sezioni (le pagine così si aprono comunque a sezioni): il modello «page»,
+                # usato dalle pagine nuove (privacy, condizioni…), tiene solo la testata con il titolo e il testo della pagina,
+                # non le sezioni di quella pagina in particolare
+                s = self.modello_pagina_semplice(s)
+                principale = s.find(attrs={"data-mcdx": "testo"})
             if n not in comuni or n == comuni[0]:
                 modello(s, ctx, nome_m)
             else:
@@ -844,6 +851,34 @@ class Tema:
                     break
         self.esempi(elenco_nome or next((n for n in (home_nome, cat_nome) if n and self.pagine[n].find(attrs={"data-mcdx": "ultimi"})), None), singola_nome)
         self.scrivi_file(corpo_cls, speciali)
+
+    def modello_pagina_semplice(self, s):
+        """copia della pagina con testata (la sezione del titolo h1), un'area di testo per il contenuto e niente altro"""
+        s = BeautifulSoup(str(s), "html.parser")
+        main = s.find("main") or s.body
+        if main is None:
+            return s
+        figli = [c for c in main.find_all(True, recursive=False)]
+        testa = next((c for c in figli if c.find("h1") is not None or c.name == "h1"), None)
+        for c in figli:
+            if c is not testa:
+                c.decompose()
+        if testa is not None:   # nella testata restano titolo ed etichetta: niente sottotitolo e pulsanti di quella pagina
+            for x in testa.find_all(["p", "a"]):
+                if x.find_parent("h1") is None and "etichetta" not in (x.get("class") or []):
+                    x.decompose()
+            for x in testa.find_all(class_="fila"):
+                x.decompose()
+            for x in testa.find_all(class_="etichetta"):
+                x.decompose()
+            for x in testa.find_all(class_="immagine"):
+                x.decompose()
+        sez = s.new_tag("section", attrs={"class": "sezione"})
+        cont = s.new_tag("div", attrs={"class": "contenitore"})
+        testo = s.new_tag("div", attrs={"class": "testo-lungo mcdx-testo-pagina", "data-mcdx": "testo"})
+        testo.append(s.new_tag("p"))
+        cont.append(testo); sez.append(cont); main.append(sez)
+        return s
 
     def dinamico_testo(self, h):
         return {"html": h, "nome": "Testata dell'archivio"}
