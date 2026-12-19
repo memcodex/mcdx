@@ -2039,7 +2039,18 @@ cmd_wp() {
     if is_locked; then relock=1; lock_off >/dev/null; else fix_perms; fi
     mkdir -p "${PUBLIC}/wp-content/upgrade" && chown "${SITE_USER}:www-data" "${PUBLIC}/wp-content/upgrade"
   fi
+  # uno zip sul server (es. /tmp/plugin.zip): l'utente del sito non lo legge da lì, si copia nella cartella del sito
+  local a args=() copie=()
+  for a in "$@"; do
+    if [[ "$a" == *.zip && -f "$a" && "$a" != "${PUBLIC}"/* ]]; then
+      local c; c="${PUBLIC}/wp-content/upgrade/mcdx-$(basename "$a")"
+      install -m 640 -o "$SITE_USER" -g www-data "$a" "$c"; copie+=("$c"); a="$c"
+    fi
+    args+=("$a")
+  done
+  set -- "${args[@]}"
   wp_run "$@" || rc=$?
+  [[ ${#copie[@]} -gt 0 ]] && rm -f "${copie[@]}"
   if [[ $relock == 1 ]]; then lock_on >/dev/null; echo "  file di nuovo bloccati" >&2; fi
   return $rc
 }
