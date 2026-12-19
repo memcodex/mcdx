@@ -2043,14 +2043,16 @@ cmd_wp() {
   local a args=() copie=()
   for a in "$@"; do
     if [[ "$a" == *.zip && -f "$a" && "$a" != "${PUBLIC}"/* ]]; then
-      local c; c="${PUBLIC}/wp-content/upgrade/mcdx-$(basename "$a")"
+      # non in wp-content/upgrade: WordPress la svuota prima di scompattare, e lo zip sparirebbe
+      local c; c="${PUBLIC}/wp-content/mcdx-pacchetti/$(basename "$a")"
+      install -d -m 750 -o "$SITE_USER" -g www-data "$(dirname "$c")"
       install -m 640 -o "$SITE_USER" -g www-data "$a" "$c"; copie+=("$c"); a="$c"
     fi
     args+=("$a")
   done
   set -- "${args[@]}"
   wp_run "$@" || rc=$?
-  [[ ${#copie[@]} -gt 0 ]] && rm -f "${copie[@]}"
+  [[ ${#copie[@]} -gt 0 ]] && { rm -f "${copie[@]}"; rmdir "${PUBLIC}/wp-content/mcdx-pacchetti" 2>/dev/null || true; }
   if [[ $relock == 1 ]]; then lock_on >/dev/null; echo "  file di nuovo bloccati" >&2; fi
   return $rc
 }
