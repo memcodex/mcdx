@@ -1973,6 +1973,17 @@ if (!empty($c['icona']) && !get_option('site_icon')) {   // favicon del template
     $icona = mcdx_media_id($c['icona']);
     if ($icona) update_option('site_icon', $icona);
 }
+// una pagina fatta solo di sezioni che il tema non registra più (il template è cambiato): non c'è niente da salvare
+function mcdx_pagina_superata($html) {
+    if (!function_exists('parse_blocks')) return false;
+    $vecchie = 0;
+    foreach (parse_blocks($html) as $b) {
+        if (empty($b['blockName'])) { if (trim($b['innerHTML']) !== '') return false; continue; }
+        if (strpos($b['blockName'], 'mcdx-sezione/') !== 0 || WP_Block_Type_Registry::get_instance()->is_registered($b['blockName'])) return false;
+        $vecchie++;
+    }
+    return $vecchie > 0;
+}
 kses_remove_filters();   // la home contiene i blocchi del tema (sezioni, cicli): va salvata così com'è
 update_option('show_on_front', 'posts'); update_option('page_on_front', 0); update_option('page_for_posts', 0);
 foreach ($c['pagine'] as $p) {
@@ -1999,20 +2010,26 @@ foreach ($c['pagine'] as $p) {
         $intatta = $imp !== '' ? $imp === md5($old->post_content)
                                : abs(strtotime($old->post_modified_gmt) - strtotime($old->post_date_gmt)) < 300;
         // fatta solo di sezioni che il tema non ha più (template cambiato): non c'è niente da salvare, prende quelle nuove
-        if (!$intatta && function_exists('parse_blocks')) {
-            $vecchie = 0; $altro = false;
-            foreach (parse_blocks($old->post_content) as $b) {
-                if (empty($b['blockName'])) { if (trim($b['innerHTML']) !== '') $altro = true; continue; }
-                if (strpos($b['blockName'], 'mcdx-sezione/') === 0 && !WP_Block_Type_Registry::get_instance()->is_registered($b['blockName'])) $vecchie++;
-                else $altro = true;
-            }
-            if ($vecchie && !$altro) { $intatta = true; echo 'Pagina rifatta dal template (le sue sezioni non sono più nel tema): ' . $p['slug'] . "\n"; }
-        }
+        if (!$intatta && mcdx_pagina_superata($old->post_content)) { $intatta = true; echo 'Pagina rifatta dal template (le sue sezioni non sono più nel tema): ' . $p['slug'] . "\n"; }
         if ($intatta) echo 'Pagina aggiornata dal template: ' . $p['slug'] . "\n";
     }
     if (!empty($p['builder']) && (!$old || $intatta)) update_post_meta($id, '_mcdx_builder', wp_slash(wp_json_encode($p['builder'])));
     if (function_exists('mcdx_converti_sezioni') && get_post_meta($id, '_mcdx_builder', true) !== '') mcdx_converti_sezioni($id);
     if (!$old || $intatta) { clean_post_cache($id); update_post_meta($id, '_mcdx_impronta', md5((string) get_post_field('post_content', $id, 'raw'))); }
+    // copie nelle altre lingue (Polylang): se sono ancora come le ha create la copia, o fatte solo di sezioni superate,
+    // prendono le sezioni nuove, con i testi nella lingua del template: vanno tradotte (lo dice l'uscita del push)
+    if ($old && $intatta && function_exists('pll_get_post_translations')) {
+        $nuovo = (string) get_post_field('post_content', $id, 'raw');
+        foreach (pll_get_post_translations($id) as $lg => $tid) {
+            if ((int) $tid === (int) $id || !($t = get_post($tid))) continue;
+            $timp = get_post_meta($tid, '_mcdx_impronta', true);
+            if (!mcdx_pagina_superata($t->post_content) && !($timp !== '' && $timp === md5($t->post_content))) continue;
+            wp_update_post(['ID' => $tid, 'post_content' => wp_slash($nuovo)]);
+            clean_post_cache($tid);
+            update_post_meta($tid, '_mcdx_impronta', md5((string) get_post_field('post_content', $tid, 'raw')));
+            echo 'Copia in ' . $lg . ' aggiornata dal template, da tradurre: ' . get_post_field('post_name', $tid) . "\n";
+        }
+    }
     foreach ($p['campi'] as $k => $v) { update_post_meta($id, $k, $v); update_post_meta($id, '_' . $k, 'field_mcdx_page_' . $k); }
     $ids[$p['slug']] = $id;
     $ruolo = $p['ruolo'] ?? 'pagina';

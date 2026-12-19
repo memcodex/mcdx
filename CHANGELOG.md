@@ -44,7 +44,8 @@ First public release of MCDX JAM Suite: MCDX Server, MCDX Sites and MCDX Pages.
   template's own.
 - Aspetto MCDX: transparent header over the first section, icons next to the menu; sub-menus in generated themes.
 - Sample pages, posts and menus are installed once: later pushes keep your menu and your deletions, and update
-  only the sample pages nobody edited, or made only of sections the new template no longer has.
+  only the sample pages nobody edited, or made only of sections the new template no longer has. Their copies in
+  other languages (Polylang) follow, when untouched or outdated in the same way, and the push lists them to translate.
 
 **Experimental** (`src/experimental/`): Bunny CDN, AWS S3 + CloudFront, Scaleway Edge Services,
 edge VPS (`mcdx edge`) and Scaleway DNS with health checks (`mcdx dns`).
