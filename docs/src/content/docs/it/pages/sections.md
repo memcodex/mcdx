@@ -13,6 +13,9 @@ con i testi e le immagini del template.
 Tra una sezione e l'altra puoi mettere gli altri blocchi di WordPress (paragrafi, titoli, immagini, colonne…): stanno negli
 stessi margini delle sezioni. Per portarli da bordo a bordo scegli *Larghezza piena* nel blocco.
 
+Le sezioni che elencano gli articoli hanno la scelta della **Categoria** (tutte, o una). **Articolo in evidenza** mette
+in rilievo un articolo che scegli tu: immagine grande, titolo, riassunto e pulsante; senza scelta mostra il più recente.
+
 ## Modificare
 
 I campi della sezione sono nel pannello laterale: testi, immagini, link, voci degli elenchi.

@@ -42,6 +42,12 @@
     if (t === "slot") return null;
     if (t === "scelta") return el(C.SelectControl, { key: chiave, label: et, value: val == null ? "" : String(val),
       options: (f.opzioni || []).map(function (o) { return { label: o[0], value: o[1] }; }), onChange: set, __nextHasNoMarginBottom: true });
+    if (t === "categoria") return el(C.SelectControl, { key: chiave, label: et, value: val || "",
+      options: [{ label: __("Tutte"), value: "" }].concat((D.categorie || []).map(function (o) { return { label: o[0], value: o[1] }; })),
+      onChange: set, help: (D.categorie || []).length ? undefined : __("Il sito non ha ancora categorie."), __nextHasNoMarginBottom: true });
+    if (t === "articolo") return el(C.ComboboxControl ? C.ComboboxControl : C.SelectControl, { key: chiave, label: et, value: val ? String(val) : "",
+      options: [{ label: __("Il più recente"), value: "" }].concat((D.articoli || []).map(function (o) { return { label: o[0], value: o[1] }; })),
+      onChange: function (x) { set(x || ""); }, help: __("Scrivi per cercare tra gli articoli pubblicati."), __nextHasNoMarginBottom: true });
     if (t === "numero") return el(C.TextControl, { key: chiave, label: et, type: "number", min: f.min, max: f.max,
       value: val == null ? "" : val, onChange: function (x) { set(x === "" ? "" : Number(x)); } });
     if (t === "ricco" || t === "testo_lungo" || t === "codice") return el(C.TextareaControl, { key: chiave, label: et, value: val || "",
@@ -119,7 +125,7 @@
       apiVersion: 3,
       title: m.titolo,
       category: "mcdx-sezioni",
-      icon: m.tipo === "dal-sito" ? "list-view" : (m.tipo === "html" ? "editor-code" : (m.tipo === "video" ? "video-alt3" : "layout")),
+      icon: m.tipo === "dal-sito" ? "list-view" : m.tipo === "evidenza" ? "star-filled" : (m.tipo === "html" ? "editor-code" : (m.tipo === "video" ? "video-alt3" : "layout")),
       description: m.categoria || undefined,
       keywords: ["mcdx", "sezione", "mattone"],
       attributes: { v: { type: "object", default: {} }, aspetto: { type: "object", default: {} } },

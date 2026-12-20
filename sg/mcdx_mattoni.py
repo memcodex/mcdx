@@ -555,7 +555,8 @@ def mattone_dal_sito(sez):
         del x["data-mcdx-campo"]
     nq = campi.aggiungi("quanti", "numero", "Quanti articoli", 3)
     campi.lista[-1].update(min=1, max=12)
-    return sciogli(str(s)), campi.lista, dict(valori, quanti=3)
+    campi.aggiungi("categoria", "categoria", "Categoria", "")   # vuota: tutte
+    return sciogli(str(s)), campi.lista, dict(valori, quanti=3, categoria="")
 
 
 def pagine_di(cartella):
@@ -787,9 +788,46 @@ MATTONE_VIDEO = {
               {"nome": "larghezza", "tipo": "scelta", "etichetta": "Larghezza", "predefinito": "colonna",
                "opzioni": [["Nella colonna del testo", "colonna"], ["A tutta larghezza", "piena"]]}],
     "predefiniti": {"video": "", "copertina": "", "titolo": "", "didascalia": "", "formato": "16:9", "larghezza": "colonna"}}
-MATTONI_BASE = ELEMENTI + [MATTONE_VIDEO, MATTONE_HTML]
+MATTONE_EVIDENZA = {   # un articolo scelto, messo in rilievo: immagine grande, titolo, riassunto, pulsante
+    "id": "evidenza", "nome": "Articolo in evidenza", "tipo": "evidenza", "categoria": "Dal sito",
+    "html": '<article class="mcdx-evidenza mcdx-evidenza-{{posizione}}">'
+            '{{#immagine}}<a class="mcdx-evidenza-img" href="{{link}}" tabindex="-1" aria-hidden="true"><img src="{{immagine}}" alt="" loading="lazy"></a>{{/immagine}}'
+            '<div class="mcdx-evidenza-testo">{{#etichetta}}<p class="mcdx-evidenza-etichetta">{{etichetta}}</p>{{/etichetta}}'
+            '<p class="mcdx-evidenza-meta">{{#categoria}}<span>{{categoria}}</span>{{/categoria}}<time>{{data}}</time></p>'
+            '<h2 class="mcdx-evidenza-titolo"><a href="{{link}}">{{titolo}}</a></h2>{{#riassunto}}<p class="mcdx-evidenza-riassunto">{{riassunto}}</p>{{/riassunto}}'
+            '{{#pulsante}}<a class="mcdx-evidenza-pulsante" href="{{link}}">{{pulsante}}</a>{{/pulsante}}</div></article>',
+    "campi": [{"nome": "articolo", "tipo": "articolo", "etichetta": "Articolo", "predefinito": ""},
+              {"nome": "etichetta", "tipo": "testo", "etichetta": "Etichetta", "predefinito": "In evidenza"},
+              {"nome": "pulsante", "tipo": "testo", "etichetta": "Pulsante", "predefinito": "Leggi l'articolo"},
+              {"nome": "posizione", "tipo": "scelta", "etichetta": "Immagine", "predefinito": "sinistra",
+               "opzioni": [["A sinistra", "sinistra"], ["A destra", "destra"], ["Sopra", "sopra"]]}],
+    "predefiniti": {"articolo": "", "etichetta": "In evidenza", "pulsante": "Leggi l'articolo", "posizione": "sinistra"}}
+MATTONI_BASE = ELEMENTI + [MATTONE_EVIDENZA, MATTONE_VIDEO, MATTONE_HTML]
 
-CSS_SITO = """.mcdx-colonne { display: grid; gap: var(--mcdx-colonne-spazio, 2rem); grid-template-columns: var(--mcdx-cols, repeat(var(--mcdx-n, 2), minmax(0, 1fr))); max-width: var(--mcdx-colonne-larghezza, 1140px); margin-inline: auto; padding: 2rem 1rem; }
+CSS_SITO = """/* Articolo in evidenza: colori e font del template (eredita), proporzioni sue */
+.mcdx-evidenza { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: clamp(1.5rem, 4vw, 3.5rem); align-items: center;
+  max-width: var(--mcdx-evidenza-larghezza, 1140px); margin-inline: auto; padding: 2.5rem 1.25rem; box-sizing: border-box; }
+.mcdx-evidenza-dentro { padding-inline: 0; max-width: none; }
+.mcdx-evidenza-destra .mcdx-evidenza-img { order: 2; }
+.mcdx-evidenza.mcdx-evidenza-sopra { grid-template-columns: minmax(0, 1fr); max-width: 860px; }
+.mcdx-evidenza:not(:has(.mcdx-evidenza-img)) { grid-template-columns: minmax(0, 1fr); max-width: 860px; }
+.mcdx-evidenza-img { display: block; overflow: hidden; border-radius: var(--mcdx-raggio, 6px); aspect-ratio: 4 / 3; background: rgba(127,127,127,.12); }
+.mcdx-evidenza-sopra .mcdx-evidenza-img { aspect-ratio: 16 / 9; }
+.mcdx-evidenza-img img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .4s ease; }
+.mcdx-evidenza-img:hover img { transform: scale(1.03); }
+@media (prefers-reduced-motion: reduce) { .mcdx-evidenza-img img { transition: none; } .mcdx-evidenza-img:hover img { transform: none; } }
+.mcdx-evidenza-testo { display: flex; flex-direction: column; gap: .8rem; align-items: flex-start; }
+.mcdx-evidenza-etichetta { margin: 0; font-size: .8rem; letter-spacing: .14em; text-transform: uppercase; }
+.mcdx-evidenza-meta { margin: 0; display: flex; flex-wrap: wrap; gap: .4rem 1rem; font-size: .9rem; opacity: .75; }
+.mcdx-evidenza-titolo { margin: 0; font-size: clamp(1.7rem, 3.2vw, 2.6rem); line-height: 1.12; }
+.mcdx-evidenza-titolo a { color: inherit; text-decoration: none; }
+.mcdx-evidenza-titolo a:hover { text-decoration: underline; text-underline-offset: .15em; }
+.mcdx-evidenza-riassunto { margin: 0; font-size: 1.05rem; line-height: 1.6; opacity: .85; }
+.mcdx-evidenza-pulsante { display: inline-block; margin-top: .4rem; padding: .75em 1.4em; border: 1px solid currentColor; border-radius: var(--mcdx-raggio, 4px);
+  color: inherit; text-decoration: none; }
+.mcdx-evidenza-pulsante:hover { opacity: .75; }
+@media (max-width: 760px) { .mcdx-evidenza { grid-template-columns: minmax(0, 1fr); } .mcdx-evidenza-destra .mcdx-evidenza-img { order: 0; } }
+.mcdx-colonne { display: grid; gap: var(--mcdx-colonne-spazio, 2rem); grid-template-columns: var(--mcdx-cols, repeat(var(--mcdx-n, 2), minmax(0, 1fr))); max-width: var(--mcdx-colonne-larghezza, 1140px); margin-inline: auto; padding: 2rem 1rem; }
 .mcdx-colonne-piene { max-width: none; padding-inline: 0; }
 .mcdx-colonne-cella { min-width: 0; }
 @media (max-width: 760px) { .mcdx-colonne { grid-template-columns: minmax(0, 1fr); } }

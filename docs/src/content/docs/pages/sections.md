@@ -13,6 +13,9 @@ drawn with the template's texts and images.
 Other WordPress blocks (paragraphs, headings, images, columns…) can go between sections: they stay within the
 same margins as the sections. Set a block to *Full width* to run it edge to edge.
 
+Sections that list posts have a **Category** choice (all, or one). **Articolo in evidenza** puts one post you pick
+in the spotlight: large image, title, excerpt and button; without a choice it shows the latest post.
+
 ## Edit
 
 The fields of the section are in the side panel: texts, images, links, list items.

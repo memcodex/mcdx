@@ -62,18 +62,50 @@ function mcdx_builder_risolvi($v) {
 }
 
 // ---- articoli per i mattoni «dal sito»
-function mcdx_builder_articoli($quanti) {
+function mcdx_builder_tipo() { return defined('MCDX_TIPO') && MCDX_TIPO ? MCDX_TIPO : 'post'; }   // le voci del sito (recensioni…) o gli articoli
+function mcdx_builder_tassonomia() {   // le categorie degli articoli, o la prima tassonomia a categorie del tipo del sito
+    $tipo = mcdx_builder_tipo();
+    if (is_object_in_taxonomy($tipo, 'category')) return 'category';
+    foreach (get_object_taxonomies($tipo, 'objects') as $t) if ($t->public && $t->hierarchical) return $t->name;
+    foreach (get_object_taxonomies($tipo, 'objects') as $t) if ($t->public && $t->name !== 'post_tag' && $t->name !== 'post_format') return $t->name;
+    return '';
+}
+function mcdx_builder_categorie() {   // per l'editor: [nome, slug]
+    $tx = mcdx_builder_tassonomia();
+    if (!$tx) return [];
     $out = [];
-    $tipo = defined('MCDX_TIPO') && MCDX_TIPO ? MCDX_TIPO : 'post';   // le voci del sito (recensioni…) o gli articoli
-    foreach (get_posts(['post_type' => $tipo, 'numberposts' => max(1, min(24, (int) $quanti))]) as $p) {
-        $cat = get_the_category($p->ID);
-        $out[] = [
+    foreach (get_terms(['taxonomy' => $tx, 'hide_empty' => false, 'number' => 200]) ?: [] as $t) if (!is_wp_error($t)) $out[] = [html_entity_decode($t->name, ENT_QUOTES, 'UTF-8') . ' (' . (int) $t->count . ')', $t->slug];
+    return $out;
+}
+function mcdx_builder_lista_articoli() {   // per l'editor: [titolo, id], i più recenti
+    $out = [];
+    foreach (get_posts(['post_type' => mcdx_builder_tipo(), 'numberposts' => 150, 'post_status' => 'publish']) as $p)
+        $out[] = [html_entity_decode(get_the_title($p), ENT_QUOTES, 'UTF-8') . ' · ' . get_the_date('d/m/Y', $p), (string) $p->ID];
+    return $out;
+}
+function mcdx_builder_voce($p) {
+    $tx = mcdx_builder_tassonomia();
+    $cat = $tx ? get_the_terms($p->ID, $tx) : [];
+    return [
             'titolo' => html_entity_decode(get_the_title($p), ENT_QUOTES, 'UTF-8'), 'link' => get_permalink($p), 'data' => get_the_date('', $p),
             'autore' => get_the_author_meta('display_name', $p->post_author), 'riassunto' => html_entity_decode(wp_strip_all_tags(get_the_excerpt($p)), ENT_QUOTES, 'UTF-8'),
             'sottotitolo' => function_exists('get_field') ? (string) get_field('sottotitolo', $p->ID) : (string) get_post_meta($p->ID, 'sottotitolo', true),
-            'immagine' => (string) get_the_post_thumbnail_url($p, 'large'), 'categoria' => $cat ? $cat[0]->name : '',
+            'immagine' => (string) get_the_post_thumbnail_url($p, 'large'), 'categoria' => ($cat && !is_wp_error($cat)) ? $cat[0]->name : '',
             'lettura' => max(1, (int) round(str_word_count(wp_strip_all_tags($p->post_content)) / 200)) . ' min',
-        ];
+    ];
+}
+function mcdx_builder_articolo($id) {   // l'articolo scelto, o il più recente se non c'è (o non è più pubblicato)
+    $p = $id ? get_post((int) $id) : null;
+    if (!$p || $p->post_status !== 'publish' || $p->post_type !== mcdx_builder_tipo()) { $l = get_posts(['post_type' => mcdx_builder_tipo(), 'numberposts' => 1]); $p = $l ? $l[0] : null; }
+    return $p ? mcdx_builder_voce($p) : null;
+}
+function mcdx_builder_articoli($quanti, $categoria = '') {
+    $out = [];
+    $q = ['post_type' => mcdx_builder_tipo(), 'numberposts' => max(1, min(24, (int) $quanti))];
+    $tx = mcdx_builder_tassonomia();
+    if ($categoria !== '' && $tx) $q['tax_query'] = [['taxonomy' => $tx, 'field' => 'slug', 'terms' => sanitize_title($categoria)]];
+    foreach (get_posts($q) as $p) {
+        $out[] = mcdx_builder_voce($p);
     }
     return $out;
 }
@@ -112,7 +144,17 @@ function mcdx_builder_contenuto($lista) {
             $out .= mcdx_aspetto($a, $h . '</div>', 'mcdx_builder_risolvi') . "\n";
             continue;
         }
-        if ($m['tipo'] === 'dal-sito') $p['articoli'] = mcdx_builder_articoli($p['quanti'] ?? 3);
+        if ($m['tipo'] === 'dal-sito') $p['articoli'] = mcdx_builder_articoli($p['quanti'] ?? 3, (string) ($p['categoria'] ?? ''));
+        if ($m['tipo'] === 'evidenza') {
+            $voce = mcdx_builder_articolo($p['articolo'] ?? '');
+            if (!$voce) { $out .= current_user_can('edit_posts') && defined('REST_REQUEST') ? '<div class="mcdx-blocco-vuoto">' . esc_html__('Nessun articolo pubblicato.', 'mcdx') . '</div>' : ''; continue; }
+            $p = array_merge($p, $voce, ['posizione' => in_array($p['posizione'] ?? '', ['sinistra', 'destra', 'sopra'], true) ? $p['posizione'] : 'sinistra']);
+            $h = mcdx_componi($m['html'], $p, 'mcdx_builder_risolvi');
+            if (defined('MCDX_CONTENITORE') && MCDX_CONTENITORE !== '')   // nel contenitore delle sezioni del template: stessi margini
+                $h = '<div class="' . esc_attr(MCDX_CONTENITORE) . '">' . str_replace('class="mcdx-evidenza ', 'class="mcdx-evidenza mcdx-evidenza-dentro ', $h) . '</div>';
+            $out .= mcdx_aspetto($a, $h, 'mcdx_builder_risolvi') . "\n";
+            continue;
+        }
         $p = mcdx_pulisci_ricchi($m['campi'] ?? [], $p);
         $p = mcdx_builder_kses($m['campi'] ?? [], $p);
         $out .= mcdx_aspetto($a, mcdx_componi($m['html'], $p, 'mcdx_builder_risolvi'), 'mcdx_builder_risolvi') . "\n";

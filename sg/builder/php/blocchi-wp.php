@@ -72,7 +72,8 @@ add_action('enqueue_block_editor_assets', function () {
     foreach (['immagini', 'images', 'img', 'assets/img', 'assets/images', 'assets'] as $c) {
         foreach (glob($dir . '/' . $c . '/*.{svg,png,jpg,jpeg,webp,gif,avif}', GLOB_BRACE) ?: [] as $f) $img[] = 'tema:' . $c . '/' . basename($f);
     }
-    $dati = ['mattoni' => $lista, 'colori' => mcdx_builder_colori(), 'tema' => get_theme_file_uri(), 'immagini' => array_values(array_unique($img))];
+    $dati = ['mattoni' => $lista, 'colori' => mcdx_builder_colori(), 'tema' => get_theme_file_uri(), 'immagini' => array_values(array_unique($img)),
+             'categorie' => mcdx_builder_categorie(), 'articoli' => mcdx_builder_lista_articoli()];
     wp_add_inline_script('mcdx-sezioni', 'window.mcdxBlocchi = ' . wp_json_encode($dati) . ';', 'before');
     // nell'anteprima i link non portano via dall'editor
     wp_add_inline_style('wp-edit-blocks', '[data-type^="mcdx-sezione/"] a{pointer-events:none}.mcdx-blocco-vuoto{padding:2rem;border:1px dashed #ccc;text-align:center}');
