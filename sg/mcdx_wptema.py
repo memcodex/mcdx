@@ -1670,13 +1670,17 @@ add_filter('pre_render_block', function ($pre, $b) {
     return $pre;
 }, 10, 2);
 add_filter('render_block_data', function ($b, $sorgente, $padre = null) {   // solo i blocchi al primo livello del contenuto
-    if ($GLOBALS['mcdx_tra_sezioni'] > 0 && $padre === null && !empty($b['blockName']) && $b['blockName'] !== 'core/post-content') $b['attrs']['mcdxTraSezioni'] = 1;
+    // anche l'HTML senza blocco (un <p> scritto nell'editor di codice, un blocco classico): WordPress lo passa senza nome
+    if ($GLOBALS['mcdx_tra_sezioni'] > 0 && $padre === null && ($b['blockName'] ?? '') !== 'core/post-content'
+        && (!empty($b['blockName']) || trim((string) ($b['innerHTML'] ?? '')) !== '')) $b['attrs']['mcdxTraSezioni'] = 1;
     return $b;
 }, 10, 3);
 add_filter('render_block', function ($html, $b) {
-    if ($b['blockName'] === 'core/post-content') { if ($GLOBALS['mcdx_tra_sezioni'] > 0 && preg_match('/\bmcdx-(home|pagina-composta)\b/', $b['attrs']['className'] ?? '')) $GLOBALS['mcdx_tra_sezioni']--; return $html; }
+    if (($b['blockName'] ?? '') === 'core/post-content') { if ($GLOBALS['mcdx_tra_sezioni'] > 0 && preg_match('/\bmcdx-(home|pagina-composta)\b/', $b['attrs']['className'] ?? '')) $GLOBALS['mcdx_tra_sezioni']--; return $html; }
     if (empty($b['attrs']['mcdxTraSezioni']) || trim($html) === '') return $html;
-    if (strpos($b['blockName'], 'mcdx-') === 0 || in_array($b['blockName'], ['core/query', 'core/template-part'], true)) return $html;
+    $nome = (string) ($b['blockName'] ?? '');
+    if (strpos($nome, 'mcdx-') === 0 || in_array($nome, ['core/query', 'core/template-part'], true)) return $html;
+    if (trim(wp_strip_all_tags($html)) === '' && !preg_match('/<(img|svg|iframe|video|audio|hr|picture|canvas|input|button)\b/i', $html)) return $html;   // blocco vuoto
     if (($b['attrs']['align'] ?? '') === 'full') return $html;
     return MCDX_CONTENITORE !== '' ? '<div class="' . esc_attr(MCDX_CONTENITORE) . ' mcdx-tra-sezioni">' . $html . '</div>'
                                    : '<div class="mcdx-tra-sezioni">' . $html . '</div>';
