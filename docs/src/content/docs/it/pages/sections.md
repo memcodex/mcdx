@@ -10,8 +10,8 @@ sidebar:
 Nell'editor a blocchi apri l'inseritore e scegli **Sezioni del sito**. Passando sopra una sezione vedi l'anteprima,
 con i testi e le immagini del template.
 
-Tra una sezione e l'altra puoi mettere gli altri blocchi di WordPress (paragrafi, titoli, immagini, colonne…): restano
-larghi quanto il testo, al centro. Per allargarli scegli *Larghezza ampia* o *Larghezza piena* nel blocco.
+Tra una sezione e l'altra puoi mettere gli altri blocchi di WordPress (paragrafi, titoli, immagini, colonne…): stanno negli
+stessi margini delle sezioni. Per portarli da bordo a bordo scegli *Larghezza piena* nel blocco.
 
 ## Modificare
 

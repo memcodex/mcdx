@@ -10,8 +10,8 @@ sidebar:
 In the block editor, open the inserter and choose **Sezioni del sito**. Hover a section to see its preview,
 drawn with the template's texts and images.
 
-Other WordPress blocks (paragraphs, headings, images, columns…) can go between sections: they keep the width of
-the text, centred. Set a block to *Wide* or *Full width* to make it wider.
+Other WordPress blocks (paragraphs, headings, images, columns…) can go between sections: they stay within the
+same margins as the sections. Set a block to *Full width* to run it edge to edge.
 
 ## Edit
 

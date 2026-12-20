@@ -37,7 +37,7 @@ First public release of MCDX JAM Suite: MCDX Server, MCDX Sites and MCDX Pages.
 - `mcdx-mirror.sh`: static copy of any site from any computer.
 
 **MCDX Pages**
-- Every template section is a Gutenberg block («Sezioni del sito»), with a full-width page template. Other WordPress blocks between sections keep the text width (wide and full width as usual).
+- Every template section is a Gutenberg block («Sezioni del sito»), with a full-width page template. Other WordPress blocks between sections stay within the sections' margins (full width still runs edge to edge).
 - Section backgrounds: colour with transparency, gradient, image with dark overlay, position, fixed.
 - Pages composed with the previous editor are converted to blocks automatically.
 - Section previews in the inserter; theme images next to the media library; section spacing that replaces the

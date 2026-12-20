@@ -64,6 +64,18 @@ def apri(e):
 
 
 class Tema:
+    def contenitore(self):
+        """la classe del contenitore delle sezioni (es. "wrap", "container"): il primo figlio con classe delle <section>,
+        il più frequente. Serve ad allineare ai margini delle sezioni i blocchi di WordPress messi tra una sezione e l'altra."""
+        conta = {}
+        for soup in self.pagine.values():
+            for sez in soup.find_all("section"):
+                f = sez.find(True, recursive=False)
+                if f is not None and f.name in ("div", "article") and f.get("class"):
+                    c = f["class"][0]
+                    if re.fullmatch(r"[A-Za-z_][\w-]*", c): conta[c] = conta.get(c, 0) + 1
+        return max(conta, key=conta.get) if conta and max(conta.values()) >= 2 else ""
+
     def __init__(self, src, out, nome):
         self.src, self.out, self.nome = src, out, nome
         self.slug = ph.slugify(nome) or "tema-mcdx"
@@ -980,13 +992,10 @@ Text Domain: %s
 .wp-block-image { margin: 0; }
 .wp-block-image img { max-width: 100%%; height: auto; }
 .mcdx-parte, .mcdx-form, .mcdx-home { display: contents; }
-/* blocchi di WordPress aggiunti tra le sezioni (paragrafi, titoli, immagini, colonne…): stessa larghezza del testo, al centro;
-   "larga" e "a tutta larghezza" come nel resto di WordPress. Le sezioni del template non sono toccate. */
-:where(.mcdx-home > p, .mcdx-home > h1, .mcdx-home > h2, .mcdx-home > h3, .mcdx-home > h4, .mcdx-home > h5, .mcdx-home > h6, .mcdx-home > ul, .mcdx-home > ol, .mcdx-home > blockquote, .mcdx-home > pre, .mcdx-home > hr, .mcdx-home > table, .mcdx-home > figure, .mcdx-home > [class*="wp-block-"], .mcdx-pagina-composta > p, .mcdx-pagina-composta > h1, .mcdx-pagina-composta > h2, .mcdx-pagina-composta > h3, .mcdx-pagina-composta > h4, .mcdx-pagina-composta > h5, .mcdx-pagina-composta > h6, .mcdx-pagina-composta > ul, .mcdx-pagina-composta > ol, .mcdx-pagina-composta > blockquote, .mcdx-pagina-composta > pre, .mcdx-pagina-composta > hr, .mcdx-pagina-composta > table, .mcdx-pagina-composta > figure, .mcdx-pagina-composta > [class*="wp-block-"]):not([class*="mcdx-"]) {
-  box-sizing: border-box; max-width: min(var(--mcdx-testo, 760px), 100%%); margin-inline: auto; padding-inline: 1.25rem; }
-:where(.mcdx-home, .mcdx-pagina-composta) > .alignwide { max-width: min(var(--mcdx-largo, 1200px), 100%%); }
-:where(.mcdx-home, .mcdx-pagina-composta) > .alignfull { max-width: none; padding-inline: 0; }
-:where(.mcdx-home, .mcdx-pagina-composta) > :where(p, ul, ol, h1, h2, h3, h4, h5, h6, blockquote, pre, figure, table, [class*="wp-block-"]):not([class*="mcdx-"]) { margin-block: 1em; }
+/* blocchi di WordPress aggiunti tra le sezioni: il tema li mette nel contenitore delle sezioni (stessi margini) */
+.mcdx-tra-sezioni { margin-block: 1.5rem; }
+.mcdx-tra-sezioni:not([class*=" "]) { box-sizing: border-box; max-width: 1200px; margin-inline: auto; padding-inline: 1.25rem; }
+.mcdx-tra-sezioni > :first-child { margin-top: 0; } .mcdx-tra-sezioni > :last-child { margin-bottom: 0; }
 .mcdx-logo { max-height: 2.5rem; width: auto; vertical-align: middle; }
 /* sottomenu (Aspetto → Menu): a tendina sul computer, rientrati sotto la voce sul telefono */
 .mcdx-ha-sottomenu { position: relative; }
@@ -1076,7 +1085,8 @@ Text Domain: %s
                 " 'show_in_rest' => true, 'show_admin_column' => true, 'sort' => true, 'rewrite' => ['slug' => %s]]);"
                 % (php_str(t), php_str(pl), php_str(si), php_str(pl), php_str(sl)) for t, (pl, si, sl) in self.tassonomie.items()),
             "slug": self.slug, "opzioni": php_val(self.opzioni), "tipo": php_val(self.tipo or {}), "per_pagina": self.per_pagina,
-            "icone": php_val(self.icone), "regolazioni": php_val({r["chiave"]: r for r in self.regolazioni})})
+            "icone": php_val(self.icone), "regolazioni": php_val({r["chiave"]: r for r in self.regolazioni}),
+            "contenitore": php_str(self.contenitore())})
         os.makedirs(os.path.join(o, "assets"), exist_ok=True)
         open(os.path.join(o, "assets", "mcdx-blocchi.js"), "w", encoding="utf-8").write(BLOCCHI_JS)
         self.builder(corpo_cls)
@@ -1650,6 +1660,27 @@ add_action('init', function () {
         'attributes' => ['tag' => ['type' => 'string', 'default' => 'div'], 'testo' => ['type' => 'string', 'default' => ''],
                          'className' => ['type' => 'string', 'default' => ''], 'anchor' => ['type' => 'string', 'default' => '']]]);
 });
+
+// blocchi di WordPress messi tra le sezioni (titoli, paragrafi, immagini, colonne…) nella home e nelle pagine a sezioni:
+// entrano nel contenitore delle sezioni del template, così stanno negli stessi margini. "Larghezza piena" resta da bordo a bordo.
+define('MCDX_CONTENITORE', %(contenitore)s);
+$GLOBALS['mcdx_tra_sezioni'] = 0;
+add_filter('pre_render_block', function ($pre, $b) {
+    if ($b['blockName'] === 'core/post-content' && preg_match('/\bmcdx-(home|pagina-composta)\b/', $b['attrs']['className'] ?? '')) $GLOBALS['mcdx_tra_sezioni']++;
+    return $pre;
+}, 10, 2);
+add_filter('render_block_data', function ($b, $sorgente, $padre = null) {   // solo i blocchi al primo livello del contenuto
+    if ($GLOBALS['mcdx_tra_sezioni'] > 0 && $padre === null && !empty($b['blockName']) && $b['blockName'] !== 'core/post-content') $b['attrs']['mcdxTraSezioni'] = 1;
+    return $b;
+}, 10, 3);
+add_filter('render_block', function ($html, $b) {
+    if ($b['blockName'] === 'core/post-content') { if ($GLOBALS['mcdx_tra_sezioni'] > 0 && preg_match('/\bmcdx-(home|pagina-composta)\b/', $b['attrs']['className'] ?? '')) $GLOBALS['mcdx_tra_sezioni']--; return $html; }
+    if (empty($b['attrs']['mcdxTraSezioni']) || trim($html) === '') return $html;
+    if (strpos($b['blockName'], 'mcdx-') === 0 || in_array($b['blockName'], ['core/query', 'core/template-part'], true)) return $html;
+    if (($b['attrs']['align'] ?? '') === 'full') return $html;
+    return MCDX_CONTENITORE !== '' ? '<div class="' . esc_attr(MCDX_CONTENITORE) . ' mcdx-tra-sezioni">' . $html . '</div>'
+                                   : '<div class="mcdx-tra-sezioni">' . $html . '</div>';
+}, 5, 2);
 
 // indirizzi del tema, anno, nome del sito e impostazioni del tema anche nei blocchi normali (paragrafi, immagini…)
 add_filter('render_block', function ($html) {
