@@ -980,6 +980,13 @@ Text Domain: %s
 .wp-block-image { margin: 0; }
 .wp-block-image img { max-width: 100%%; height: auto; }
 .mcdx-parte, .mcdx-form, .mcdx-home { display: contents; }
+/* blocchi di WordPress aggiunti tra le sezioni (paragrafi, titoli, immagini, colonne…): stessa larghezza del testo, al centro;
+   "larga" e "a tutta larghezza" come nel resto di WordPress. Le sezioni del template non sono toccate. */
+:where(.mcdx-home > p, .mcdx-home > h1, .mcdx-home > h2, .mcdx-home > h3, .mcdx-home > h4, .mcdx-home > h5, .mcdx-home > h6, .mcdx-home > ul, .mcdx-home > ol, .mcdx-home > blockquote, .mcdx-home > pre, .mcdx-home > hr, .mcdx-home > table, .mcdx-home > figure, .mcdx-home > [class*="wp-block-"], .mcdx-pagina-composta > p, .mcdx-pagina-composta > h1, .mcdx-pagina-composta > h2, .mcdx-pagina-composta > h3, .mcdx-pagina-composta > h4, .mcdx-pagina-composta > h5, .mcdx-pagina-composta > h6, .mcdx-pagina-composta > ul, .mcdx-pagina-composta > ol, .mcdx-pagina-composta > blockquote, .mcdx-pagina-composta > pre, .mcdx-pagina-composta > hr, .mcdx-pagina-composta > table, .mcdx-pagina-composta > figure, .mcdx-pagina-composta > [class*="wp-block-"]):not([class*="mcdx-"]) {
+  box-sizing: border-box; max-width: min(var(--mcdx-testo, 760px), 100%%); margin-inline: auto; padding-inline: 1.25rem; }
+:where(.mcdx-home, .mcdx-pagina-composta) > .alignwide { max-width: min(var(--mcdx-largo, 1200px), 100%%); }
+:where(.mcdx-home, .mcdx-pagina-composta) > .alignfull { max-width: none; padding-inline: 0; }
+:where(.mcdx-home, .mcdx-pagina-composta) > :where(p, ul, ol, h1, h2, h3, h4, h5, h6, blockquote, pre, figure, table, [class*="wp-block-"]):not([class*="mcdx-"]) { margin-block: 1em; }
 .mcdx-logo { max-height: 2.5rem; width: auto; vertical-align: middle; }
 /* sottomenu (Aspetto → Menu): a tendina sul computer, rientrati sotto la voce sul telefono */
 .mcdx-ha-sottomenu { position: relative; }
