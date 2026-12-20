@@ -42,7 +42,7 @@ First public release of MCDX JAM Suite: MCDX Server, MCDX Sites and MCDX Pages.
 - Pages composed with the previous editor are converted to blocks automatically.
 - Section previews in the inserter; theme images next to the media library; section spacing that replaces the
   template's own.
-- Aspetto MCDX: transparent header over the first section, icons next to the menu; sub-menus in generated themes.
+- Aspetto MCDX: transparent header over the first section, icons next to the menu; sub-menus in generated themes. Fonts installed from Google Fonts with the WordPress font library show up in Aspetto MCDX, served from the site.
 - Sample pages, posts and menus are installed once: later pushes keep your menu and your deletions, and update
   only the sample pages nobody edited, or made only of sections the new template no longer has. Their copies in
   other languages (Polylang) follow, when untouched or outdated in the same way, and the push lists them to translate.

@@ -52,6 +52,7 @@ function mcdx_aspetto_font() {
     ];
     foreach ($sistema as $v => $n) if (!isset($out[$v])) $out[$v] = $n;
     foreach (mcdx_font_caricati() as $f) $out['"' . $f['nome'] . '", ' . ($f['generico'] ?? 'sans-serif')] = $f['nome'] . ' (caricato)';
+    foreach (mcdx_font_libreria() as $f) { $v = '"' . $f['nome'] . '", ' . $f['generico']; if (!isset($out[$v])) $out[$v] = $f['nome'] . ' (Google Fonts / libreria)'; }
     return $out;
 }
 
@@ -69,7 +70,7 @@ function mcdx_aspetto_css() {
     foreach (['testo', 'titoli'] as $k) {
         if (!empty($a['f_' . $k])) $css .= '--mcdx-f-' . $k . ':' . $a['f_' . $k] . ';--font-' . $k . ':' . $a['f_' . $k] . ';';
     }
-    return mcdx_font_caricati_css() . ($css ? ':root:root:root{' . wp_strip_all_tags($css) . '}' : '') . mcdx_aspetto_zone_css($a['zone'] ?? []) . mcdx_aspetto_testata_css();
+    return mcdx_font_caricati_css() . mcdx_font_libreria_css() . ($css ? ':root:root:root{' . wp_strip_all_tags($css) . '}' : '') . mcdx_aspetto_zone_css($a['zone'] ?? []) . mcdx_aspetto_testata_css();
 }
 
 // sfondi e colori del testo di sito, testata e piè di pagina (classi mcdx-testata e mcdx-piede-sito, messe dal generatore)
@@ -185,6 +186,40 @@ function mcdx_font_caricati_css() {
     }
     return $css;
 }
+// font della libreria di WordPress (Editor → Stili → Tipografia → Gestisci i font, anche "Installa da Google Fonts"):
+// WordPress li copia in uploads/fonts; qui diventano scelte di Aspetto MCDX, con il loro @font-face (serviti dal sito)
+function mcdx_font_libreria() {
+    static $l = null;
+    if ($l !== null) return $l;
+    $l = [];
+    if (!post_type_exists('wp_font_family')) return $l;
+    foreach (get_posts(['post_type' => 'wp_font_family', 'post_status' => 'publish', 'numberposts' => 50, 'orderby' => 'title', 'order' => 'ASC']) as $p) {
+        $d = json_decode($p->post_content, true) ?: [];
+        $nome = trim((string) ($p->post_title ?: ($d['name'] ?? '')));
+        if ($nome === '') continue;
+        $gen = preg_match('/\bserif\b/', (string) ($d['fontFamily'] ?? '')) && !preg_match('/sans-serif/', (string) ($d['fontFamily'] ?? '')) ? 'serif' : 'sans-serif';
+        $facce = [];
+        foreach (get_posts(['post_type' => 'wp_font_face', 'post_parent' => $p->ID, 'post_status' => 'publish', 'numberposts' => 30]) as $ff) {
+            $x = json_decode($ff->post_content, true) ?: [];
+            $src = is_array($x['src'] ?? null) ? reset($x['src']) : ($x['src'] ?? '');
+            if ($src) $facce[] = ['src' => $src, 'peso' => (string) ($x['fontWeight'] ?? '400'), 'stile' => ($x['fontStyle'] ?? 'normal') === 'italic' ? 'italic' : 'normal'];
+        }
+        if ($facce) $l[] = ['nome' => str_replace(['"', '\\', '<'], '', $nome), 'generico' => $gen, 'facce' => $facce];
+    }
+    return $l;
+}
+function mcdx_font_libreria_css() {
+    $fmt = ['woff2' => 'woff2', 'woff' => 'woff', 'ttf' => 'truetype', 'otf' => 'opentype'];
+    $css = '';
+    foreach (mcdx_font_libreria() as $f) foreach ($f['facce'] as $c) {
+        $ext = strtolower(pathinfo(wp_parse_url($c['src'], PHP_URL_PATH) ?: '', PATHINFO_EXTENSION));
+        $peso = preg_replace('/[^0-9 ]/', '', $c['peso']) ?: '400';
+        $css .= '@font-face{font-family:"' . $f['nome'] . '";src:url("' . esc_url($c['src']) . '") format("' . ($fmt[$ext] ?? 'woff2') . '");'
+              . 'font-weight:' . $peso . ';font-style:' . $c['stile'] . ';font-display:swap}';
+    }
+    return $css;
+}
+
 add_action('admin_post_mcdx_font_carica', function () {
     if (!current_user_can('edit_theme_options')) wp_die('Permesso negato.');
     check_admin_referer('mcdx-font');

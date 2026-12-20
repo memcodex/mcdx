@@ -22,7 +22,7 @@ In WordPress, **Aspetto → Aspetto MCDX** cambia la grafica senza toccare il co
 | Impostazione | Cosa cambia |
 | --- | --- |
 | Colori | la tavolozza del tema, con nomi che dicono la tinta |
-| Font | font del template, di sistema o caricati da te (WOFF2, WOFF, TTF, OTF, fino a 5 MB) |
+| Font | font del template, di sistema, caricati da te (WOFF2, WOFF, TTF, OTF, fino a 5 MB) o installati da Google Fonts in Editor → Stili → Tipografia (WordPress li copia sul sito) |
 | Forme | angoli, spazi, dimensioni |
 | Sfondi | sfondo e colore del testo di sito, testata e piè di pagina |
 | Testata | trasparente sopra la prima sezione (solo home o tutte le pagine), di nuovo piena quando si scorre |

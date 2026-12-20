@@ -21,7 +21,7 @@ function mcdx_admin_tinte() {
 // caratteri dell'amministrazione: Questrial (nel tema) e i font caricati in Aspetto MCDX (Glacial Indifference…)
 function mcdx_admin_font_face() {
     $css = '@font-face{font-family:"Questrial";src:url("' . esc_url(get_theme_file_uri('builder/fonts/questrial.woff2')) . '") format("woff2");font-display:swap}';
-    return $css . (function_exists('mcdx_font_caricati_css') ? mcdx_font_caricati_css() : '');
+    return $css . (function_exists('mcdx_font_caricati_css') ? mcdx_font_caricati_css() : '') . (function_exists('mcdx_font_libreria_css') ? mcdx_font_libreria_css() : '');
 }
 
 // ---- amministrazione in stile Mood

@@ -22,7 +22,7 @@ In WordPress, **Appearance → Aspetto MCDX** changes the look without touching 
 | Setting | What it changes |
 | --- | --- |
 | Colours | the theme palette, with names that say the hue |
-| Fonts | template fonts, system fonts or fonts you upload (WOFF2, WOFF, TTF, OTF, up to 5 MB) |
+| Fonts | template fonts, system fonts, fonts you upload (WOFF2, WOFF, TTF, OTF, up to 5 MB) or installed from Google Fonts in Editor → Styles → Typography (WordPress copies them to the site) |
 | Shapes | corners, spacing, sizes |
 | Backgrounds | site, header and footer background and text colour |
 | Header | transparent over the first section (home only or every page), solid again when scrolling |
