@@ -36,6 +36,13 @@ Un sito può inviare dal proprio dominio, una volta verificato presso il fornito
 mcdx email wordpress from esempio.it noreply@invio.esempio.it   # off: di nuovo il mittente del server
 ```
 
+Altri programmi del server che inviano con un indirizzo proprio (per esempio un help desk da `help@esempio.it`)
+si abilitano un indirizzo alla volta; gli altri vengono riscritti con il mittente del server:
+
+```bash
+mcdx email sender add help@esempio.it   # remove <indirizzo> | list
+```
+
 Contro un sito compromesso che manda spam, l'inoltro accetta al massimo 200 email all'ora da tutto il server
 e ne invia una ogni 2 secondi; oltre, WordPress riceve un errore e `status` ti avvisa.
 I limiti si cambiano con `MAIL_HOURLY_LIMIT` e `MAIL_RATE_DELAY` in `/etc/mcdx/mcdx.conf`, poi di nuovo `on`.

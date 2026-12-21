@@ -36,6 +36,13 @@ A site can send from its own domain, once that domain is verified with the SMTP 
 mcdx email wordpress from example.com noreply@mail.example.com   # off: back to the server sender
 ```
 
+Other programs on the server that send with their own address (e.g. a help desk from `help@example.com`)
+are allowed one address at a time; the others are rewritten to the server sender:
+
+```bash
+mcdx email sender add help@example.com   # remove <address> | list
+```
+
 Against a compromised site sending spam, the relay accepts at most 200 email an hour from the whole server
 and sends one every 2 seconds; beyond that, WordPress gets an error and `status` warns you.
 Change the limits with `MAIL_HOURLY_LIMIT` and `MAIL_RATE_DELAY` in `/etc/mcdx/mcdx.conf`, then run `on` again.

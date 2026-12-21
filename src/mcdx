@@ -94,6 +94,7 @@
 #                                    (accesso via tunnel SSH)
 #    mcdx pma admin                  crea/rigenera utente DB amministratore
 #    mcdx cache <dominio> local on|off|purge|status   cache delle pagine sul server (nginx), per i WordPress senza Cloudflare
+#    mcdx email sender add|remove <indirizzo> | list   mittente proprio per altri programmi del server (es. MCDX Help)
 #    mcdx email smtp --host H [--port 587|465|2525] --login L --key K --from "Nome <noreply@dominio>"
 #                                    SMTP del server per Authelia e moduli: qualsiasi fornitore
 #                                    (scorciatoie: brevo, tem, ses --region); test <email> | status | off
@@ -7013,6 +7014,7 @@ TESTO
 
 # ---- email di WordPress: servizio di posta locale (postfix, solo 127.0.0.1) che inoltra all'SMTP del server
 MAIL_SENDERS="${CONF_DIR}/mail-senders"   # mittente proprio per sito: «dominio indirizzo» (mcdx email wordpress from)
+MAIL_SENDERS_EXTRA="${CONF_DIR}/mail-senders-extra"   # altri mittenti ammessi così come sono (mcdx email sender add), uno per riga
 mail_sender_of() { [[ -f "$MAIL_SENDERS" ]] && awk -v d="$1" '$1==d {print $2; exit}' "$MAIL_SENDERS"; }
 mail_relay_setup() {  # installa o aggiorna l'inoltro con i dati di mcdx email
   [[ -f "$SMTP_CONF" ]] || die "Prima l'SMTP del server: mcdx email smtp --host H --login L --key K --from \"Nome <noreply@dominio>\""
@@ -7031,6 +7033,7 @@ mail_relay_setup() {  # installa o aggiorna l'inoltro con i dati di mcdx email
     printf '[%s]:%s %s:%s\n' "$MAIL_HOST" "$MAIL_PORT" "$MAIL_LOGIN" "$MAIL_KEY" > /etc/postfix/sasl_passwd
     { # mittenti propri dei siti: restano come sono; tutti gli altri diventano quello del server
       [[ -f "$MAIL_SENDERS" ]] && awk '{a=$2; gsub(/[.+]/, "\\\\&", a); printf "/^%s$/ %s\n", a, $2}' "$MAIL_SENDERS"
+      [[ -f "$MAIL_SENDERS_EXTRA" ]] && awk 'NF {a=$1; gsub(/[.+]/, "\\\\&", a); printf "/^%s$/ %s\n", a, $1}' "$MAIL_SENDERS_EXTRA"
       printf '/.+/ %s\n' "$addr"; } > /etc/postfix/mcdx_sender )
   postmap "${db}:/etc/postfix/sasl_passwd"; chmod 600 /etc/postfix/sasl_passwd*
   postconf -e "myhostname = $(hostname -f 2>/dev/null || hostname)" "inet_interfaces = loopback-only" "inet_protocols = all" \
@@ -7156,6 +7159,20 @@ cmd_access_email() {  # mcdx email smtp|brevo|tem|ses|off|status|test …: SMTP 
       log "Email del server inviate con ${via} (${host}:${port}) da ${from}"
       echo "  Prova: mcdx email test tu@example.com" >&2 ;;
     wordpress|wp) cmd_email_wordpress "$@" ;;
+    sender)   # mcdx email sender add|remove <indirizzo> | list: altri programmi del server che inviano con un mittente proprio
+      local op="${1:-list}" a="${2:-}"; a="${a,,}"
+      touch "$MAIL_SENDERS_EXTRA"; chmod 600 "$MAIL_SENDERS_EXTRA"
+      case "$op" in
+        add|remove)
+          [[ "$a" =~ ^[a-z0-9._+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$ ]] || die "Uso: mcdx email sender ${op} help@dominio-verificato"
+          { grep -vxF "$a" "$MAIL_SENDERS_EXTRA" || true; [[ "$op" == add ]] && echo "$a"; } > "${MAIL_SENDERS_EXTRA}.new"
+          mv "${MAIL_SENDERS_EXTRA}.new" "$MAIL_SENDERS_EXTRA"
+          command -v postfix >/dev/null 2>&1 && mail_relay_setup
+          if [[ "$op" == add ]]; then log "Le email da ${a} partono con il loro mittente"; echo "  Il dominio deve essere verificato presso il fornitore SMTP (DKIM, SPF), altrimenti le email vengono rifiutate." >&2
+          else log "${a}: di nuovo il mittente del server"; fi ;;
+        list) if [[ -s "$MAIL_SENDERS_EXTRA" ]]; then cat "$MAIL_SENDERS_EXTRA"; else echo "Nessun mittente aggiunto (gli altri diventano quello del server)"; fi ;;
+        *) die "Uso: mcdx email sender add|remove <indirizzo> | list" ;;
+      esac ;;
     off)
       rm -f "$AUTHELIA_MAIL"
       command -v postfix >/dev/null 2>&1 && { systemctl stop postfix 2>/dev/null || true; warn "Email di WordPress ferme (servizio di posta locale spento)."; }
@@ -7177,7 +7194,7 @@ cmd_access_email() {  # mcdx email smtp|brevo|tem|ses|off|status|test …: SMTP 
         # shellcheck disable=SC1090
         ( . "$AUTHELIA_MAIL"; echo "Email di accesso: ${MAIL_VIA} (${MAIL_HOST}:${MAIL_PORT:-587}) da ${MAIL_FROM}" )
       else echo "Email di accesso: non configurate (codici in ${AUTHELIA_NOTES})"; fi ;;
-    *) die "Uso: mcdx email smtp --host H [--port P] --login L --key K --from \"Nome <noreply@dominio>\" | brevo|tem|ses --login L --key K --from … | test <email> | welcome <email> <sito> | wordpress on|off <dominio>|--all | off | status" ;;
+    *) die "Uso: mcdx email smtp --host H [--port P] --login L --key K --from \"Nome <noreply@dominio>\" | brevo|tem|ses --login L --key K --from … | test <email> | welcome <email> <sito> | wordpress on|off <dominio>|--all | sender add|remove <indirizzo> | off | status" ;;
   esac
 }
 

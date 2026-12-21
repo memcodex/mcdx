@@ -17,7 +17,8 @@ First public release of MCDX JAM Suite: MCDX Server, MCDX Sites and MCDX Pages.
   `mcdx recover` to rebuild a whole server, snapshots from WordPress (the result of a restore shows in the admin and, with the server SMTP, arrives by email).
 - WordPress updates on request with a backup first (`mcdx wp-update`); automatic updates off by default.
 - Outgoing email via SMTP; forms received on the server, on Scaleway or on Cloudflare; WordPress email
-  through the server SMTP via a local relay (`mcdx email wordpress`).
+  through the server SMTP via a local relay (`mcdx email wordpress`); other programs can keep their own sender
+  (`mcdx email sender add`).
 - Redirects of pages and whole domains, on Cloudflare and on the server.
 - Resource monitoring with Beszel (MIT): `mcdx monitor hub` and `mcdx monitor agent`, with charts, alerts and a user per client.
 - `PROVIDER=` in mcdx.conf and site data (public address, CDN, SMTP host, forms) written into the publishing plugin
