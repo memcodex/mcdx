@@ -38,7 +38,8 @@ Replace `<domain>` with your site. Every option: `mcdx help` and `mcdx sites` on
 
 | Command | What it does |
 | --- | --- |
-| `mcdx list` | sites and status |
+| `mcdx list [sviluppo\|cms\|online]` | sites and status, optionally only one kind |
+| `mcdx tag <domain> sviluppo\|cms\|online\|auto` | label a site (auto: guessed by mcdx) |
 | `mcdx info <domain>` | details and database credentials |
 | `mcdx create <domain> [--php 8.3] [--no-www]` | empty site |
 | `mcdx wordpress <domain> --admin-email E` | create the site and install WordPress |

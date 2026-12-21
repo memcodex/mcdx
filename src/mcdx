@@ -20,7 +20,8 @@
 #    mcdx delete  <dominio> [--yes] [--no-archive]
 #    mcdx www     <dominio> on|off                  aggiunge o toglie www.<dominio>
 #    mcdx self-update [--file F | --url URL]         aggiorna mcdx (dal computer: mcdx server update)
-#    mcdx list                       elenco siti e stato
+#    mcdx list [sviluppo|cms|online] elenco siti e stato (solo quelli con l'etichetta indicata)
+#    mcdx tag <dominio> sviluppo|cms|online|auto   etichetta del sito (auto: la ricava mcdx)
 #    mcdx version                    versione di MCDX Server installata
 #    mcdx data                       dove stanno i dati: fuso orario, regola DATI=ue, servizi esterni usati dai siti
 #    mcdx data provider "Nome"       fornitore del server (es. Hexabyte), usato dalle pagine privacy dei siti
@@ -455,7 +456,7 @@ site_defaults() {  # valori predefiniti di un sito (non tutti i file li contengo
   SHOP=0; SHOP_PATHS=""; SHOP_AJAX=""
   CDN=server; SCW_BUCKET=""; SCW_PIPELINE=""; CDN_HOST=""; CDN_FQDN=""; BUNNY_ZONE=""; CFP_PROJECT=""; ONLINE_DOPO=""; CDN_ALTRI=""; CDN_DNS=""; CFP_PREC=""
   S3_PROFILE=""; S3_BUCKET=""; S3_PURGE=""; S3_DIST=""; S3_ACL=""; PLAT_PROJECT=""
-  SVILUPPO=0; PRODUZIONE=""; SVILUPPO_DA=""; NOINDEX=0
+  SVILUPPO=0; PRODUZIONE=""; SVILUPPO_DA=""; NOINDEX=0; TAG=""
 }
 
 load_site() {
@@ -514,6 +515,7 @@ save_site() {
     [[ "${SVILUPPO:-0}" != 1 ]] || printf 'SVILUPPO=1\nPRODUZIONE=%q\n' "${PRODUZIONE:-}"
     [[ -z "${SVILUPPO_DA:-}" ]] || printf 'SVILUPPO_DA=%q\n' "$SVILUPPO_DA"
     [[ "${NOINDEX:-0}" != 1 ]] || printf 'NOINDEX=1\n'
+    [[ -z "${TAG:-}" ]] || printf 'TAG=%q\n' "$TAG"
   } > "$META"
   chmod 600 "$META"
 }
@@ -1614,23 +1616,44 @@ SQL
   log "${D} eliminato"
 }
 
-cmd_list() {
+SITE_TAGS="sviluppo cms online"
+site_tag() {  # etichetta del sito caricato: quella data con mcdx tag, altrimenti ricavata
+  if [[ -n "${TAG:-}" ]]; then echo "$TAG"
+  elif [[ -n "${STATIC_SITE:-}" ]]; then echo cms
+  elif [[ "${SVILUPPO:-0}" == 1 || "${NOINDEX:-0}" == 1 || -n "${SVILUPPO_DA:-}" ]]; then echo sviluppo
+  else echo online; fi
+}
+
+cmd_tag() {  # mcdx tag <dominio> sviluppo|cms|online|auto
+  local dom="${1:-}" t="${2:-}"
+  [[ -n "$dom" && " ${SITE_TAGS} auto " == *" ${t} "* ]] || die "Uso: mcdx tag <dominio> sviluppo|cms|online|auto   (auto: la ricava mcdx)"
+  load_site "${dom,,}"
+  if [[ "$t" == auto ]]; then TAG=""; else TAG="$t"; fi
+  save_site
+  log "${D}: $(site_tag)$([[ -z "$TAG" ]] && echo " (ricavata)")"
+}
+
+cmd_list() {  # mcdx list [sviluppo|cms|online]
+  local filtro="${1:-}"
+  [[ -z "$filtro" || " ${SITE_TAGS} " == *" ${filtro} "* ]] || die "Uso: mcdx list [sviluppo|cms|online]"
   shopt -s nullglob
   local files=("$SITES_DIR"/*.conf)
   [[ ${#files[@]} -eq 0 ]] && { echo "Nessun sito gestito."; return; }
-  printf '%-32s %-10s %-5s %-6s %-26s %s\n' DOMINIO STATO PHP HTTPS DATABASE CREATO
+  printf '%-32s %-9s %-10s %-5s %-6s %-26s %s\n' DOMINIO TIPO STATO PHP HTTPS DATABASE CREATO
   local f
   for f in "${files[@]}"; do
     (
-      TYPE=php; CMS=""; STATIC_SITE=""; ACCESS=0
+      TYPE=php; CMS=""; STATIC_SITE=""; ACCESS=0; TAG=""; SVILUPPO=0; NOINDEX=0; SVILUPPO_DA=""
       # shellcheck disable=SC1090
       source "$f"
+      local tg; tg="$(site_tag)"
+      [[ -z "$filtro" || "$tg" == "$filtro" ]] || exit 0
       local ssl=no
       [[ -f "/etc/letsencrypt/live/${D}/fullchain.pem" ]] && ssl=sì
       [[ "${ACCESS:-0}" == 1 ]] && ssl=access
       local pv="$PHP_VER"; [[ "${TYPE:-php}" == static ]] && pv="—"
       local db="${DB_NAME:--}"; [[ -n "${CMS:-}" ]] && db="statico ← ${CMS}"; [[ -n "${STATIC_SITE:-}" ]] && db="${DB_NAME} → ${STATIC_SITE}"
-      printf '%-32s %-10s %-5s %-6s %-26s %s\n' "$D" "$STATUS" "$pv" "$ssl" "$db" "$CREATED"
+      printf '%-32s %-9s %-10s %-5s %-6s %-26s %s\n' "$D" "$tg" "$STATUS" "$pv" "$ssl" "$db" "$CREATED"
     )
   done
 }
@@ -1644,6 +1667,7 @@ cmd_info() {
   Dominio:    ${D}$([[ "$WWW" == 1 ]] && echo " (+ www.${D})")
   URL:        ${proto}://${D}
   Stato:      ${STATUS}
+  Tipo:       $(site_tag)$([[ -z "${TAG:-}" ]] && echo " (ricavato; mcdx tag ${D} sviluppo|cms|online per sceglierlo)")
   Webroot:    ${PUBLIC}
   Utente:     ${SITE_USER}
 EOF
@@ -13858,7 +13882,8 @@ case "$cmd" in
   suspend) cmd_suspend "$@" ;;
   resume)  cmd_resume  "$@" ;;
   delete)  cmd_delete  "$@" ;;
-  list)    cmd_list ;;
+  list)    cmd_list "$@" ;;
+  tag)     cmd_tag "$@" ;;
   info)    cmd_info    "$@" ;;
   pma)     cmd_pma     "$@" ;;
   cloudflare) cmd_cloudflare "$@" ;;
