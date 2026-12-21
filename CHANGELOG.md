@@ -18,6 +18,7 @@ First public release of MCDX JAM Suite: MCDX Server, MCDX Sites and MCDX Pages.
 - Outgoing email via SMTP; forms received on the server, on Scaleway or on Cloudflare; WordPress email
   through the server SMTP via a local relay (`mcdx email wordpress`).
 - Redirects of pages and whole domains, on Cloudflare and on the server.
+- Resource monitoring with Beszel (MIT): `mcdx monitor hub` and `mcdx monitor agent`, with charts, alerts and a user per client.
 - `PROVIDER=` in mcdx.conf and site data (public address, CDN, SMTP host, forms) written into the publishing plugin
   for other plugins, such as privacy pages.
 - Server profiles (`mcdx profile`), log cleanup, Bleemeo monitoring URLs, `mcdx version` with package check.

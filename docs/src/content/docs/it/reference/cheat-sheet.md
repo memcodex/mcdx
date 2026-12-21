@@ -101,6 +101,8 @@ Sostituisci `<dominio>` con il tuo sito. Tutte le opzioni: `mcdx help` e `mcdx s
 | `mcdx redirect <dominio> list` · `remove <da>` · `import file.csv` | elenco, rimozione, importazione |
 | `mcdx redirect domain <vecchio-dominio> <destinazione>` | redirect di un dominio intero |
 | `mcdx redirect sync` | riallinea tutti i redirect |
+| `mcdx monitor hub --host monitor.dominio` | pannello di monitoraggio (Beszel) |
+| `mcdx monitor agent --hub https://… --key "ssh-ed25519 …"` | agente di monitoraggio su questo server |
 | `mcdx cloudflare setup` | token unico di Cloudflare |
 | `mcdx cloudflare zone <dominio> --check` | DNS, SSL, sicurezza e cache della zona |
 | `mcdx cloudflare sealed on\|off\|status` | porte 80/443 aperte solo a Cloudflare |

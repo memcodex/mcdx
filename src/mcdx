@@ -24,6 +24,9 @@
 #    mcdx version                    versione di MCDX Server installata
 #    mcdx data                       dove stanno i dati: fuso orario, regola DATI=ue, servizi esterni usati dai siti
 #    mcdx data provider "Nome"       fornitore del server (es. Hexabyte), usato dalle pagine privacy dei siti
+#    mcdx monitor hub --host monitor.dominio   pannello di monitoraggio delle risorse (Beszel), con utenti per i clienti
+#    mcdx monitor agent --hub https://… --key "ssh-ed25519 …"   agente su questo server (si collega all'hub in uscita)
+#    mcdx monitor status | update [versione] | hub off | agent off
 #    mcdx info    <dominio>          dettagli e credenziali DB
 #    mcdx ssl     <dominio>          riprova a ottenere il certificato HTTPS
 #    mcdx clone   <sorgente> <nuovo-dominio> [--php X.Y] [--no-ssl] [--no-auth]
@@ -13563,6 +13566,224 @@ print(", ".join(dict.fromkeys(out)))' "$wp" 2>/dev/null)"
   fi
 }
 
+# ----------------------------------------------------------------- monitoraggio delle risorse (Beszel, MIT)
+# L'hub (pannello con i grafici, utenti e avvisi) sta su un server; su ogni server da seguire gira l'agente,
+# che si collega all'hub in uscita (WebSocket): sul server del cliente non si apre nessuna porta.
+BESZEL_VER=0.21.2
+BESZEL_DIR=/opt/beszel
+BESZEL_DATA=/var/lib/beszel
+BESZEL_HUB_PORT=8090
+BESZEL_WEBROOT=/var/www/.monitor
+
+beszel_arch() {
+  case "$(uname -m)" in
+    x86_64|amd64) echo amd64 ;; aarch64|arm64) echo arm64 ;; armv7l) echo arm ;;
+    *) die "Architettura $(uname -m) non supportata da Beszel." ;;
+  esac
+}
+
+beszel_scarica() {  # $1 = beszel | beszel-agent, $2 = versione: scarica, controlla la firma SHA-256, installa in BESZEL_DIR
+  local bin="$1" ver="$2" tmp f url
+  tmp="$(mktemp -d)"; f="${bin}_linux_$(beszel_arch).tar.gz"
+  url="https://github.com/henrygd/beszel/releases/download/v${ver}"
+  curl -fsSL --retry 3 --connect-timeout 15 "${url}/beszel_${ver}_checksums.txt" -o "${tmp}/sum" || { rm -rf "$tmp"; die "Firme di Beszel ${ver} non scaricate (GitHub raggiungibile?)."; }
+  curl -fsSL --retry 3 --connect-timeout 15 "${url}/${f}" -o "${tmp}/${f}" || { rm -rf "$tmp"; die "${f} non scaricato."; }
+  ( cd "$tmp" && grep " ${f}\$" sum | sha256sum -c --quiet - ) || { rm -rf "$tmp"; die "${f}: la firma SHA-256 non corrisponde. Niente installato."; }
+  tar -xzf "${tmp}/${f}" -C "$tmp" "$bin" || { rm -rf "$tmp"; die "${f}: archivio non valido."; }
+  install -d -m 755 "$BESZEL_DIR"
+  install -m 755 -o root -g root "${tmp}/${bin}" "${BESZEL_DIR}/${bin}"
+  rm -rf "$tmp"
+}
+
+beszel_utente() { id beszel >/dev/null 2>&1 || useradd --system --home "$BESZEL_DATA" --shell /usr/sbin/nologin beszel; }
+
+beszel_hub_vhost() {  # $1 = nome (monitor.dominio); prima solo la porta 80 per il certificato, poi HTTPS
+  local h="$1" f crt
+  f="/etc/nginx/sites-available/mcdx-monitor.conf"; crt="/etc/letsencrypt/live/${h}/fullchain.pem"
+  install -d -m 755 "$BESZEL_WEBROOT"
+  {
+    echo "# Gestito da mcdx: pannello di monitoraggio (mcdx monitor hub)"
+    echo "server {"
+    echo "    listen 80;"; ipv6_listen 80
+    echo "    server_name ${h};"
+    echo "    location ^~ /.well-known/acme-challenge/ { root ${BESZEL_WEBROOT}; try_files \$uri =404; }"
+    echo "    location / { return 301 https://${h}\$request_uri; }"
+    echo "}"
+    if [[ -f "$crt" ]]; then
+      echo "server {"
+      ssl_listen
+      echo "    server_name ${h};"
+      echo "    ssl_certificate ${crt};"
+      echo "    ssl_certificate_key /etc/letsencrypt/live/${h}/privkey.pem;"
+      echo "    add_header X-Robots-Tag \"noindex, nofollow\" always;"
+      echo "    client_max_body_size 32m;"
+      echo "    location / {"
+      echo "        proxy_pass http://127.0.0.1:${BESZEL_HUB_PORT};"
+      echo "        proxy_http_version 1.1;"
+      echo "        proxy_set_header Host \$host;"
+      echo "        proxy_set_header Upgrade \$http_upgrade;"
+      echo "        proxy_set_header Connection \"upgrade\";"
+      echo "        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;"
+      echo "        proxy_set_header X-Forwarded-Proto https;"
+      echo "        proxy_read_timeout 3600s;"
+      echo "    }"
+      echo "}"
+    fi
+  } > "$f"
+  ln -sf "$f" /etc/nginx/sites-enabled/mcdx-monitor.conf
+  web_test || die "Configurazione di nginx non valida per ${h} (nginx -t)."
+  reload_web
+}
+
+cmd_monitor() {  # mcdx monitor hub --host monitor.dominio | hub off | agent --hub URL --key "ssh-ed25519 …" [--token T] | agent off | update | status
+  local sub="${1:-status}"; shift || true
+  local cosa="${1:-}"
+  case "$sub" in
+    hub)
+      if [[ "$cosa" == off ]]; then
+        systemctl disable --now beszel-hub.service >/dev/null 2>&1 || true
+        rm -f /etc/systemd/system/beszel-hub.service /etc/nginx/sites-enabled/mcdx-monitor.conf /etc/nginx/sites-available/mcdx-monitor.conf
+        systemctl daemon-reload; reload_web
+        log "Hub di monitoraggio fermato. I dati restano in ${BESZEL_DATA} (cancellali a mano se non servono più)."
+        return 0
+      fi
+      local host="" ver="$BESZEL_VER"
+      while [[ $# -gt 0 ]]; do
+        case "$1" in --host) host="${2,,}"; shift ;; --version) ver="${2#v}"; shift ;; *) die "Opzione sconosciuta: $1" ;; esac
+        shift
+      done
+      [[ -n "$host" ]] || die "Uso: mcdx monitor hub --host monitor.tuodominio.it   (il nome deve puntare a questo server)"
+      validate_domain "$host"
+      [[ "$SERVER" == nginx ]] || die "L'hub di monitoraggio richiede nginx."
+      [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "--version: per esempio ${BESZEL_VER}"
+      log "Hub di monitoraggio Beszel ${ver} su ${host}"
+      beszel_utente; beszel_scarica beszel "$ver"
+      install -d -m 750 -o beszel -g beszel "$BESZEL_DATA"
+      cat > /etc/systemd/system/beszel-hub.service <<EOF
+# Gestito da mcdx: hub di monitoraggio (mcdx monitor hub)
+[Unit]
+Description=Beszel hub (monitoraggio dei server)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=beszel
+Group=beszel
+WorkingDirectory=${BESZEL_DATA}
+Environment=APP_URL=https://${host}
+ExecStart=${BESZEL_DIR}/beszel serve --http 127.0.0.1:${BESZEL_HUB_PORT}
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=${BESZEL_DATA}
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
+EOF
+      systemctl daemon-reload; systemctl enable --now beszel-hub.service >/dev/null; systemctl restart beszel-hub.service
+      beszel_hub_vhost "$host"
+      if [[ ! -f "/etc/letsencrypt/live/${host}/fullchain.pem" ]]; then
+        if [[ -n "${EMAIL:-}" ]] && certbot certonly --webroot -w "$BESZEL_WEBROOT" -d "$host" --cert-name "$host" -m "$EMAIL" --agree-tos \
+             --non-interactive --deploy-hook "systemctl reload ${SVC}" >/dev/null 2>&1; then
+          beszel_hub_vhost "$host"; echo "  ✓ ${host}: certificato ottenuto" >&2
+        else
+          warn "${host}: certificato non ottenuto ($(le_motivo 2>/dev/null || echo "il record DNS punta a questo server, senza proxy?")). Poi rilancia: mcdx monitor hub --host ${host}"
+        fi
+      fi
+      printf '%s\n' "$host" > "${BESZEL_DATA}/.mcdx-host"
+      log "Hub pronto: https://${host}"
+      cat >&2 <<EOF
+  1. Apri https://${host} e crea l'utente amministratore (il primo che si registra).
+  2. Per ogni server: "Aggiungi sistema" → copia chiave e token, poi sul server
+       sudo mcdx monitor agent --hub https://${host} --key "ssh-ed25519 …"   (il token te lo chiede)
+  3. Clienti: in Impostazioni crea un utente per ogni cliente e condividi con lui i suoi sistemi.
+EOF
+      ;;
+    agent)
+      if [[ "$cosa" == off ]]; then
+        systemctl disable --now beszel-agent.service >/dev/null 2>&1 || true
+        rm -f /etc/systemd/system/beszel-agent.service /etc/beszel-agent.env "${BESZEL_DIR}/beszel-agent"
+        systemctl daemon-reload
+        log "Agente di monitoraggio rimosso. Togli il sistema anche dall'hub."
+        return 0
+      fi
+      local hub="" key="" token="" ver="$BESZEL_VER"
+      while [[ $# -gt 0 ]]; do
+        case "$1" in --hub) hub="${2%/}"; shift ;; --key) key="${2:-}"; shift ;; --token) token="${2:-}"; shift ;; --version) ver="${2#v}"; shift ;; *) die "Opzione sconosciuta: $1" ;; esac
+        shift
+      done
+      [[ "$hub" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || die "Uso: mcdx monitor agent --hub https://monitor.tuodominio.it --key \"ssh-ed25519 …\""
+      [[ "$key" =~ ^ssh-ed25519\ [A-Za-z0-9+/=]+$ ]] || die "--key: la chiave pubblica dell'hub, come la mostra \"Aggiungi sistema\" (ssh-ed25519 …)."
+      if [[ -z "$token" ]]; then
+        [[ -t 0 ]] || die "Manca il token: rilancia da un terminale (te lo chiedo senza mostrarlo) o con --token."
+        read -r -s -p "Token del sistema (da \"Aggiungi sistema\" sull'hub): " token; echo >&2
+      fi
+      [[ "$token" =~ ^[A-Za-z0-9_-]{8,128}$ ]] || die "Token non valido."
+      [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "--version: per esempio ${BESZEL_VER}"
+      log "Agente di monitoraggio Beszel ${ver} → ${hub}"
+      beszel_utente; beszel_scarica beszel-agent "$ver"
+      install -d -m 750 -o beszel -g beszel "$BESZEL_DATA"
+      umask 077
+      cat > /etc/beszel-agent.env <<EOF
+# Gestito da mcdx: agente di monitoraggio (mcdx monitor agent)
+KEY="${key}"
+TOKEN="${token}"
+HUB_URL="${hub}"
+DISABLE_SSH=true
+DATA_DIR=${BESZEL_DATA}
+EOF
+      chown root:beszel /etc/beszel-agent.env; chmod 640 /etc/beszel-agent.env
+      cat > /etc/systemd/system/beszel-agent.service <<EOF
+# Gestito da mcdx: agente di monitoraggio (mcdx monitor agent); si collega all'hub in uscita
+[Unit]
+Description=Beszel agent (monitoraggio del server)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=beszel
+Group=beszel
+EnvironmentFile=/etc/beszel-agent.env
+ExecStart=${BESZEL_DIR}/beszel-agent
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=${BESZEL_DATA}
+
+[Install]
+WantedBy=multi-user.target
+EOF
+      systemctl daemon-reload; systemctl enable --now beszel-agent.service >/dev/null; systemctl restart beszel-agent.service
+      sleep 3
+      if systemctl is-active --quiet beszel-agent.service; then log "Agente attivo: sull'hub il sistema passa a «up» entro un minuto."
+      else warn "L'agente non è partito: journalctl -u beszel-agent -n 30"; fi
+      ;;
+    update)
+      local ver="${cosa:-$BESZEL_VER}"; ver="${ver#v}"
+      [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "Uso: mcdx monitor update [${BESZEL_VER}]"
+      local fatto=0
+      if [[ -f /etc/systemd/system/beszel-hub.service ]]; then beszel_scarica beszel "$ver"; systemctl restart beszel-hub.service; fatto=1; fi
+      if [[ -f /etc/systemd/system/beszel-agent.service ]]; then beszel_scarica beszel-agent "$ver"; systemctl restart beszel-agent.service; fatto=1; fi
+      [[ "$fatto" == 1 ]] || die "Su questo server non c'è né l'hub né l'agente."
+      log "Beszel aggiornato alla ${ver}." ;;
+    status)
+      local h=""; [[ -f "${BESZEL_DATA}/.mcdx-host" ]] && h="$(cat "${BESZEL_DATA}/.mcdx-host")"
+      echo "Monitoraggio (Beszel)"
+      if [[ -f /etc/systemd/system/beszel-hub.service ]]; then echo "  hub:     $(systemctl is-active beszel-hub.service 2>/dev/null || echo ?)${h:+ · https://${h}}"; else echo "  hub:     no"; fi
+      if [[ -f /etc/systemd/system/beszel-agent.service ]]; then
+        echo "  agente:  $(systemctl is-active beszel-agent.service 2>/dev/null || echo ?) · $(sed -n 's/^HUB_URL="\(.*\)"/\1/p' /etc/beszel-agent.env 2>/dev/null)"
+      else echo "  agente:  no (mcdx monitor agent --hub https://… --key \"ssh-ed25519 …\")"; fi
+      [[ -x "${BESZEL_DIR}/beszel-agent" ]] && echo "  versione: $("${BESZEL_DIR}/beszel-agent" -v 2>/dev/null | head -1)"
+      return 0 ;;
+    *) die "Uso: mcdx monitor hub --host monitor.dominio | hub off | agent --hub https://… --key \"ssh-ed25519 …\" | agent off | update [versione] | status" ;;
+  esac
+}
+
 # ----------------------------------------------------------------- main
 [[ $EUID -eq 0 ]] || die "Esegui come root (sudo)."
 [[ $# -ge 1 ]] || usage 1
@@ -13593,6 +13814,7 @@ case "$cmd" in
   export-plugin|migrate-plugin) cmd_export_plugin "$@" ;;
   version|--version) echo "MCDX Server – mcdx ${MCDX_VERSION}${MCDX_BUILD:+ (pacchetto ${MCDX_BUILD})}" ;;
   forms) cmd_forms "$@" ;;
+  monitor) cmd_monitor "$@" ;;
   sleep) cmd_sleep "$@" ;;
   stats) cmd_stats "$@" ;;
   php)     cmd_php     "$@" ;;
