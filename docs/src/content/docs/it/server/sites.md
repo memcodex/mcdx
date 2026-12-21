@@ -24,6 +24,16 @@ mcdx promote staging.esempio.it esempio.it    # il codice torna in produzione (d
 
 Con `--db`, `promote` copia anche il database.
 
+Una copia di WordPress **non invia email**: ordini, registrazioni, reset della password e moduli restano in *Strumenti →
+Email bloccate*, così un negozio di staging non scrive ai clienti veri. Con `--mail` su `clone` le email restano attive.
+Per qualsiasi WordPress in sviluppo:
+
+```bash
+mcdx mail-stop dev.esempio.it on                     # non parte niente
+mcdx mail-stop dev.esempio.it on --to tu@studio.it   # tutto a te, con il destinatario vero nell'oggetto
+mcdx mail-stop dev.esempio.it off                    # email di nuovo attive
+```
+
 ## Gestione quotidiana
 
 | Comando | A cosa serve |

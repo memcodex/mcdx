@@ -29,7 +29,7 @@
 #    mcdx monitor status | update [versione] | hub off | agent off
 #    mcdx info    <dominio>          dettagli e credenziali DB
 #    mcdx ssl     <dominio>          riprova a ottenere il certificato HTTPS
-#    mcdx clone   <sorgente> <nuovo-dominio> [--php X.Y] [--no-ssl] [--no-auth]
+#    mcdx clone   <sorgente> <nuovo-dominio> [--php X.Y] [--no-ssl] [--no-auth] [--mail]
 #                                    copia di un sito (es. staging), protetta da password
 #    mcdx auth    <dominio> on|off   protezione con password (e noindex)
 #    mcdx tunnel setup|status        tunnel Cloudflare del server (per Access)
@@ -138,6 +138,8 @@
 #                                    torna a un'istantanea (prima salva lo stato attuale)
 #    mcdx snap delete <dominio> <id> | --all
 #    mcdx snap-plugin <dominio> on|off [--db-restore]
+#    mcdx mail-stop <dominio> on [--to tu@email.it] | off | status
+#                                    WordPress di sviluppo: nessuna email parte (o vanno tutte a te); automatico sulle copie (clone)
 #                                    istantanee e cronologia anche dal pannello di WordPress
 #
 #  Ogni sito ha: utente di sistema dedicato, pool PHP-FPM dedicato (ondemand),
@@ -7670,9 +7672,9 @@ cmd_www() {  # mcdx www <dominio> on|off: aggiunge o toglie www.<dominio>
 }
 
 cmd_clone() {
-  [[ $# -ge 2 ]] || die "Uso: mcdx clone <sito-sorgente> <nuovo-dominio> [--php X.Y] [--no-ssl] [--no-auth] [--email X]"
+  [[ $# -ge 2 ]] || die "Uso: mcdx clone <sito-sorgente> <nuovo-dominio> [--php X.Y] [--no-ssl] [--no-auth] [--email X] [--mail]"
   local src="${1,,}" dst="${2,,}"; shift 2
-  local php="" ssl_opt=() auth=1 email_opt=() live=0 as_cms=0
+  local php="" ssl_opt=() auth=1 email_opt=() live=0 as_cms=0 keep_mail=0
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --php)     validate_php "${2:-}"; php="$2"; shift ;;
@@ -7681,6 +7683,7 @@ cmd_clone() {
       --live)    live=1; auth=0 ;;   # prima pubblicazione: sito pubblico, con www, indicizzabile
       --as-cms)  as_cms=1 ;;         # CMS di un sito statico (mcdx sites convert)
       --email)   email_opt=(--email "${2:-}"); shift ;;
+      --mail)    keep_mail=1 ;;      # la copia può inviare email (di norma sono ferme)
       *) die "Opzione sconosciuta: $1" ;;
     esac
     shift
@@ -7756,7 +7759,12 @@ cmd_clone() {
     log "${D} è una copia di ${S_D}"
     if [[ $as_cms == 0 ]]; then
       [[ "$S_WWW" == 1 ]] && echo "  (lo staging risponde solo su ${D}, senza www)" >&2
-      echo "  Attenzione: lo staging può inviare email reali (ordini, notifiche) se il sito le invia." >&2
+      if [[ $keep_mail == 0 && -f "${PUBLIC}/wp-config.php" ]]; then
+        mailstop_write
+        echo "  Email ferme: la copia non scrive a clienti veri (WordPress: Strumenti → Email bloccate; mcdx mail-stop ${D} off per riattivarle)." >&2
+      else
+        echo "  Attenzione: lo staging può inviare email reali (ordini, notifiche) se il sito le invia." >&2
+      fi
     fi
   fi
   cf_auto waf
@@ -13566,6 +13574,41 @@ print(", ".join(dict.fromkeys(out)))' "$wp" 2>/dev/null)"
   fi
 }
 
+# ----------------------------------------------------------------- email ferme sui WordPress di sviluppo e di staging
+# Un mu-plugin ferma ogni email del sito (ordini, registrazioni, moduli, anche WP Mail SMTP): restano in
+# Strumenti → Email bloccate. Con --to tutte vanno a un solo indirizzo. Sulle copie di staging (mcdx clone) è automatico.
+mailstop_write() {  # $1 = indirizzo a cui deviare (facoltativo), sul sito caricato
+  local f="${PUBLIC}/wp-content/mu-plugins/mcdx-mail-stop.php" to="${1:-}"
+  [[ -z "$to" || "$to" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || die "--to: indirizzo email non valido."
+  install -d -m 755 -o "$SITE_USER" -g www-data "$(dirname "$f")"
+  plugin_src mcdx-mail-stop > "$f"
+  sed -i "s#__DEVIA__#${to}#g" "$f"
+  chown "$SITE_USER":www-data "$f"; chmod 644 "$f"
+}
+
+cmd_mail_stop() {  # mcdx mail-stop <dominio> on [--to email] | off | status
+  [[ $# -ge 1 ]] || die "Uso: mcdx mail-stop <dominio> on [--to tu@email.it] | off | status"
+  load_site "$1"
+  [[ -f "${PUBLIC}/wp-config.php" ]] || die "${D} non è un WordPress."
+  local f="${PUBLIC}/wp-content/mu-plugins/mcdx-mail-stop.php"
+  case "${2:-status}" in
+    on)
+      local to=""
+      [[ "${3:-}" == --to ]] && to="${4:-}"
+      mailstop_write "$to"
+      log "${D}: le email non partono$([[ -n "$to" ]] && echo ", vanno tutte a ${to}") (WordPress: Strumenti → Email bloccate)" ;;
+    off)
+      rm -f "$f"
+      log "${D}: le email partono di nuovo." ;;
+    status)
+      if [[ -f "$f" ]]; then
+        local d; d="$(grep -o "MCDX_EMAIL_DEVIA : '[^']*'" "$f" | head -1 | sed "s/.*: '//; s/'$//")"
+        echo "${D}: email ferme$([[ -n "$d" ]] && echo ", deviate a ${d}")"
+      else echo "${D}: email attive"; fi ;;
+    *) die "Uso: mcdx mail-stop <dominio> on [--to tu@email.it] | off | status" ;;
+  esac
+}
+
 # ----------------------------------------------------------------- monitoraggio delle risorse (Beszel, MIT)
 # L'hub (pannello con i grafici, utenti e avvisi) sta su un server; su ogni server da seguire gira l'agente,
 # che si collega all'hub in uscita (WebSocket): sul server del cliente non si apre nessuna porta.
@@ -13815,6 +13858,7 @@ case "$cmd" in
   version|--version) echo "MCDX Server – mcdx ${MCDX_VERSION}${MCDX_BUILD:+ (pacchetto ${MCDX_BUILD})}" ;;
   forms) cmd_forms "$@" ;;
   monitor) cmd_monitor "$@" ;;
+  mail-stop) cmd_mail_stop "$@" ;;
   sleep) cmd_sleep "$@" ;;
   stats) cmd_stats "$@" ;;
   php)     cmd_php     "$@" ;;
