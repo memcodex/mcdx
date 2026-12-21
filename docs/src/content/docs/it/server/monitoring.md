@@ -24,7 +24,7 @@ Apri `https://monitor.esempio.it` e crea l'amministratore (il primo utente che s
 Nell'hub, **Aggiungi sistema**: copia la chiave e il token. Poi, su quel server:
 
 ```bash
-sudo mcdx monitor agent --hub https://monitor.esempio.it --key "ssh-ed25519 AAAA…"
+sudo mcdx monitor agent --hub https://monitor.esempio.it --key 'ssh-ed25519 AAAA…'
 ```
 
 Il token te lo chiede senza mostrarlo (oppure `--token`). Entro un minuto il sistema risulta *up*.

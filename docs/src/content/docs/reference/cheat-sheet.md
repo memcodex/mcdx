@@ -102,7 +102,7 @@ Replace `<domain>` with your site. Every option: `mcdx help` and `mcdx sites` on
 | `mcdx redirect domain <old-domain> <destination>` | redirect of a whole domain |
 | `mcdx redirect sync` | rewrite every redirect |
 | `mcdx monitor hub --host monitor.domain` | monitoring panel (Beszel) |
-| `mcdx monitor agent --hub https://… --key "ssh-ed25519 …"` | monitoring agent on this server |
+| `mcdx monitor agent --hub https://… --key 'ssh-ed25519 …'` | monitoring agent on this server |
 | `mcdx cloudflare setup` | single Cloudflare token |
 | `mcdx cloudflare zone <domain> --check` | DNS, SSL, security and cache of the zone |
 | `mcdx cloudflare sealed on\|off\|status` | ports 80/443 open to Cloudflare only |

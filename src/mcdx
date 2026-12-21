@@ -13775,7 +13775,7 @@ EOF
         case "$1" in --hub) hub="${2%/}"; shift ;; --key) key="${2:-}"; shift ;; --token) token="${2:-}"; shift ;; --version) ver="${2#v}"; shift ;; *) die "Opzione sconosciuta: $1" ;; esac
         shift
       done
-      [[ "$hub" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || die "Uso: mcdx monitor agent --hub https://monitor.tuodominio.it --key \"ssh-ed25519 …\""
+      [[ "$hub" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || die "Uso: mcdx monitor agent --hub https://monitor.tuodominio.it --key 'ssh-ed25519 …'"
       [[ "$key" =~ ^ssh-ed25519\ [A-Za-z0-9+/=]+$ ]] || die "--key: la chiave pubblica dell'hub, come la mostra \"Aggiungi sistema\" (ssh-ed25519 …)."
       if [[ -z "$token" ]]; then
         [[ -t 0 ]] || die "Manca il token: rilancia da un terminale (te lo chiedo senza mostrarlo) o con --token."
@@ -13837,10 +13837,10 @@ EOF
       if [[ -f /etc/systemd/system/beszel-hub.service ]]; then echo "  hub:     $(systemctl is-active beszel-hub.service 2>/dev/null || echo ?)${h:+ · https://${h}}"; else echo "  hub:     no"; fi
       if [[ -f /etc/systemd/system/beszel-agent.service ]]; then
         echo "  agente:  $(systemctl is-active beszel-agent.service 2>/dev/null || echo ?) · $(sed -n 's/^HUB_URL="\(.*\)"/\1/p' /etc/beszel-agent.env 2>/dev/null)"
-      else echo "  agente:  no (mcdx monitor agent --hub https://… --key \"ssh-ed25519 …\")"; fi
+      else echo "  agente:  no (mcdx monitor agent --hub https://… --key 'ssh-ed25519 …')"; fi
       [[ -x "${BESZEL_DIR}/beszel-agent" ]] && echo "  versione: $("${BESZEL_DIR}/beszel-agent" -v 2>/dev/null | head -1)"
       return 0 ;;
-    *) die "Uso: mcdx monitor hub --host monitor.dominio | hub off | agent --hub https://… --key \"ssh-ed25519 …\" | agent off | update [versione] | status" ;;
+    *) die "Uso: mcdx monitor hub --host monitor.dominio | hub off | agent --hub https://… --key 'ssh-ed25519 …' | agent off | update [versione] | status" ;;
   esac
 }
 
