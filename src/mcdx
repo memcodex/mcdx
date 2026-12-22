@@ -6161,12 +6161,34 @@ online_dove() {  # sul sito caricato: dove è online adesso
   esac
 }
 
+online_json() {  # sul sito statico caricato, per il pannello: dove è online e dove può andare (account già configurati)
+  local att disp=(server) cf=0
+  case "${CDN:-server}" in
+    cfpages) att=cloudflare ;; scaleway|edge|vercel|netlify|s3) att="$CDN" ;;
+    bunny) att=bunny ;;
+    *) if [[ "${STATIC_CACHE:-0}" == 1 ]]; then att=cloudflare-cache; else att=server; fi ;;
+  esac
+  ( cf_unified_load ) >/dev/null 2>&1 && cf=1
+  [[ $cf == 1 ]] && disp+=(cloudflare-cache cloudflare)
+  [[ -f "$SCW_CONF" ]] && disp+=(scaleway)
+  edge_presenti >/dev/null 2>&1 && disp+=(edge)
+  ( bunny_load ) >/dev/null 2>&1 && disp+=(bunny bunny-eu)
+  ( plat_load vercel ) >/dev/null 2>&1 && disp+=(vercel)
+  ( plat_load netlify ) >/dev/null 2>&1 && disp+=(netlify)
+  local pubblicato=0; [[ -f "$(readlink -f "$PUBLIC" 2>/dev/null)/index.html" ]] && pubblicato=1
+  printf '{"format":1,"mcdx":%s,"domain":%s,"online":%s,"detail":%s,"url":%s,"host":%s,"pending":%s,"published":%s,"available":%s,"eu_only":%s}\n' \
+    "$(json_str "$MCDX_VERSION")" "$(json_str "$D")" "$(json_str "$att")" "$(json_str "$(online_dove)")" "$(json_str "$(static_target_url)")" \
+    "$(json_or_null "${CDN_HOST:-}")" "$(json_or_null "${ONLINE_DOPO:-}")" "$(json_bool "$pubblicato")" \
+    "$(IFS=,; json_list "${disp[*]}")" "$(json_bool "$(dati_ue 2>/dev/null && echo 1)")"
+}
+
 cmd_static_online() {  # mcdx sites online <dominio> [server|cloudflare|cloudflare-cache|scaleway]
   [[ $# -ge 1 ]] || die "Uso: mcdx sites online <dominio> [${ONLINE_DEST// /|}]"
   local d; d="$(sg_risolvi "$1")"
   load_site "$d"
   [[ "$TYPE" == static ]] || die "${D}: la scelta vale per i siti statici (per WordPress: mcdx cache ${D} on)."
   if [[ -z "${2:-}" ]]; then
+    if [[ "$MCDX_JSON" == 1 ]]; then online_json; return 0; fi
     echo "${D}: online su $(online_dove)${ONLINE_DOPO:+; alla prima pubblicazione: ${ONLINE_DOPO}}"; return 0
   fi
   online_valida "$2"
@@ -14696,6 +14718,7 @@ json_legge() {
     access|mail-stop) [[ "${3:-status}" == status ]] ;;
     sleep) [[ $# -eq 1 || "${3:-status}" == status ]] ;;
     email|mail|monitor) [[ "${2:-status}" == status ]] ;;
+    sites|sg) [[ "${2:-}" == online && $# -eq 3 ]] ;;
     forms) [[ $# -ge 2 && "${2:-}" != setup && ( "${3:-status}" == status || "${3:-}" == messages ) ]] ;;
     *) return 1 ;;
   esac

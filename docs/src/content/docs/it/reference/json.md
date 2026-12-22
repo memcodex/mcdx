@@ -76,6 +76,9 @@ Gli indirizzi dei repository non contengono mai credenziali. Gli orari sono nel 
 `mcdx forms <dominio> messages --json [--limit N|--all] [--days N] [--form id]` → `messages` (`id`, `form`, `time`, `sent`, `error`,
 `data`: `label`/`value`) e `more`. Contengono dati personali: dai accesso solo a chi gestisce i contatti.
 
+`mcdx sites online <dominio> --json` → `online` (dove è adesso), `detail`, `url`, `host`, `pending` (destinazione applicata alla prima
+pubblicazione), `published` e `available` (destinazioni con l'account già configurato sul server), `eu_only`.
+
 `mcdx status --json` → `host`, `os`, `kernel`, `uptime_days`, `load`, `cpus`, `memory` (`total`, `available`, `swap_total`, `swap_free`, in byte),
 `disks` (`mount`, `total`, `used`, `free`, `percent`), `services` (`unit`, `state`, `enabled`), `updates` (`packages`, `security`,
 `reboot_required`) e `certificates_expiring` (entro 21 giorni: `domain`, `expires`, `days`).
