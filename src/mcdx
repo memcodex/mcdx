@@ -5441,6 +5441,45 @@ cmd_sg_tema() {  # mcdx sites theme <dominio>|<nome> <cartella>|--mcdx-mood: ins
     log "${D}: MCDX Mood installato in ${wpdir}, con pagine, menu e articoli d'esempio"
     return 0
   fi
+  if [[ "$2" == --from-template ]]; then   # uno zip con un sito HTML: diventa il tema del CMS (pannello, nuovo sito)
+    [[ -f "${3:-}" ]] || die "Uso: mcdx sites theme <dominio> --from-template <template.zip> [--name \"Nome\"]"
+    local zip="$3" nome="" dir tmp src
+    [[ "${4:-}" == --name || "${4:-}" == --nome ]] && nome="${5:-}"
+    dir="$(sg_tools_dir)"; sg_python
+    tmp="$(mktemp -d /var/www/.template-XXXX)"; chmod 700 "$tmp"
+    log "Apertura del template $(basename "$zip")"
+    python3 - "$zip" "$tmp/t" <<'PYEOF' || { rm -rf "$tmp"; die "Template non valido."; }
+import os, sys, zipfile
+z, dest = sys.argv[1], os.path.realpath(sys.argv[2])
+try:
+    zf = zipfile.ZipFile(z)
+except zipfile.BadZipFile:
+    sys.exit("non è un file zip")
+infos = [i for i in zf.infolist() if not i.is_dir()]
+if len(infos) > 20000: sys.exit("troppi file (%d)" % len(infos))
+if sum(i.file_size for i in infos) > 500 * 1024 * 1024: sys.exit("più di 500 MB una volta aperto")
+for i in infos:
+    n = i.filename.replace("\\", "/")
+    if n.startswith("__MACOSX/") or "/." in "/" + n: continue
+    out = os.path.realpath(os.path.join(dest, n))
+    if not out.startswith(dest + os.sep): sys.exit("percorso non ammesso nello zip: %s" % n)   # niente ../ o percorsi assoluti
+    if (i.external_attr >> 16) & 0o170000 == 0o120000: continue                               # niente collegamenti
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    with zf.open(i) as a, open(out, "wb") as b:
+        b.write(a.read())
+PYEOF
+    src="$(find "$tmp/t" -maxdepth 4 -name index.html -not -path '*/node_modules/*' -printf '%d %h\n' 2>/dev/null | sort -n | head -1 | cut -d' ' -f2-)"
+    [[ -n "$src" ]] || { rm -rf "$tmp"; die "Nello zip non c'è un index.html."; }
+    if grep -rqiE "ThemeForest|Envato|CodeCanyon|All rights reserved|commercial license" --include='*.css' --include='*.html' --include='*.txt' "$src" 2>/dev/null; then
+      warn "Il template sembra commerciale (ThemeForest, Envato o «All rights reserved»): verifica la licenza prima di usarlo per un cliente."
+    fi
+    log "Tema WordPress dal template"
+    python3 "$dir/mcdx_wptema.py" "$src" "$tmp/tema" ${nome:+--nome "$nome"} >&2 || { rm -rf "$tmp"; die "Tema non generato dal template."; }
+    wptema_installa "$tmp/tema" "$wpdir"
+    rm -rf "$tmp"
+    log "${D}: tema dal template installato in ${wpdir}, con le sezioni modificabili e i contenuti d'esempio"
+    return 0
+  fi
   [[ -d "$2" ]] || die "Cartella non trovata: $2"
   wptema_installa "$2" "$wpdir"
   log "${D}: tema installato in ${wpdir}"
