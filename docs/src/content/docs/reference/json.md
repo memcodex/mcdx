@@ -39,6 +39,7 @@ Passwords and keys are never part of the output (use `mcdx info` without `--json
 | `online` | for a static site: where it is served (`server`, `cfpages`, `scaleway`…) |
 | `noindex` | kept out of search engines (`mcdx sites noindex`) |
 | `noindex_dev` | development copy: always out of search engines |
+| `delete_at` | deletion planned with `mcdx delete --later` (`null` if none) |
 | `sleep_after_min`, `asleep` | automatic pause of the CMS, in minutes (0 = off), and whether it is sleeping now |
 | `locked` | WordPress files are write-locked |
 | `created` | creation date |

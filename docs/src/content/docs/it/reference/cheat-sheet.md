@@ -49,6 +49,7 @@ Sostituisci `<dominio>` con il tuo sito. Tutte le opzioni: `mcdx help` e `mcdx s
 | `mcdx promote <staging> <sito>` | porta sul sito il codice dello staging (database escluso) |
 | `mcdx suspend <dominio>` · `resume <dominio>` | offline / di nuovo online (dati intatti) |
 | `mcdx delete <dominio>` | elimina il sito (con archivio finale) |
+| `mcdx delete <dominio> --later 24h` | sospende subito, elimina dopo; `--cancel` annulla |
 | `mcdx www <dominio> on\|off` | aggiunge o toglie `www.<dominio>` |
 | `mcdx ssl <dominio>` | riprova il certificato HTTPS |
 | `mcdx php <dominio> <versione> [--snap]` | cambia versione di PHP (`--snap`: prima un'istantanea) |

@@ -39,6 +39,7 @@ mcdx mail-stop dev.example.com off                   # email back on
 | --- | --- |
 | `mcdx suspend <domain>` · `mcdx resume <domain>` | 503 page / back online, data untouched |
 | `mcdx delete <domain>` | delete, with a final archive in `/root/site-archives` |
+| `mcdx delete <domain> --later 24h` | suspend now and delete when the time is up (timer every 10 minutes); `mcdx delete <domain> --cancel` undoes it |
 | `mcdx ssl <domain>` | retry the HTTPS certificate |
 | `mcdx php <domain> 8.3` | change PHP version |
 | `mcdx php <domain> set memory_limit=512M` | per-site `php.ini` |

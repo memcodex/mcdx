@@ -1574,19 +1574,101 @@ cmd_resume() {
   log "${D} riattivato"
 }
 
+# Eliminazione differita: il sito si sospende subito e si elimina alla scadenza (timer ogni 10 minuti),
+# così un errore si annulla con «mcdx delete <dominio> --cancel». Stato in ${DELETE_DIR}/<dominio>.
+DELETE_DIR="${CONF_DIR}/delete-later"
+
+delete_at() {  # $1 dominio → epoca dell'eliminazione prevista (vuoto se nessuna)
+  [[ -f "${DELETE_DIR}/$1" ]] && sed -n 's/^at=//p' "${DELETE_DIR}/$1"; return 0
+}
+
+delete_timer() {
+  cat > /etc/systemd/system/mcdx-delete.service <<'EOF'
+[Unit]
+Description=Elimina i siti la cui eliminazione differita è scaduta (mcdx delete --later)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/mcdx delete --due
+EOF
+  cat > /etc/systemd/system/mcdx-delete.timer <<'EOF'
+[Unit]
+Description=Controlla ogni 10 minuti le eliminazioni differite dei siti
+
+[Timer]
+OnCalendar=*:0/10
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+  systemctl daemon-reload
+  systemctl enable --now mcdx-delete.timer >/dev/null 2>&1 || true
+}
+
+delete_due() {  # dal timer: elimina i siti scaduti
+  local f dom at
+  shopt -s nullglob
+  for f in "${DELETE_DIR}"/*; do
+    dom="$(basename "$f")"; at="$(sed -n 's/^at=//p' "$f")"
+    [[ "$at" =~ ^[0-9]+$ && "$at" -le "$(date +%s)" ]] || continue
+    if [[ ! -f "${SITES_DIR}/${dom}.conf" ]]; then rm -f "$f"; continue; fi
+    log "Eliminazione differita di ${dom} (prevista $(date -d "@${at}" '+%F %H:%M'))"
+    local opz=(--yes); grep -qx 'archive=0' "$f" && opz+=(--no-archive)
+    if ( cmd_delete "$dom" "${opz[@]}" ); then rm -f "$f"; else warn "${dom}: eliminazione non riuscita, riprovo al prossimo giro."; fi
+  done
+  return 0
+}
+
 cmd_delete() {
   [[ $# -ge 1 ]] || usage 1
+  if [[ "$1" == --due ]]; then delete_due; return 0; fi
   local target="$1"; shift
-  local yes=0 archive=1
+  local yes=0 archive=1 later="" cancel=0
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --yes) yes=1 ;;
       --no-archive) archive=0 ;;
+      --later) later="${2:-}"; shift ;;
+      --cancel) cancel=1 ;;
       *) die "Opzione sconosciuta: $1" ;;
     esac
     shift
   done
   load_site "$target"
+  if [[ $cancel == 1 ]]; then
+    [[ -f "${DELETE_DIR}/${D}" ]] || die "${D}: nessuna eliminazione prevista."
+    local era; era="$(sed -n 's/^was_suspended=//p' "${DELETE_DIR}/${D}")"
+    rm -f "${DELETE_DIR}/${D}"
+    if [[ "$era" != 1 && "$STATUS" == suspended ]]; then ( cmd_resume "$D" ) >/dev/null || warn "${D}: non riattivato (mcdx resume ${D})"; fi
+    log "${D}: eliminazione annullata$([[ "$era" != 1 ]] && echo ", sito di nuovo attivo")"
+    return 0
+  fi
+  if [[ -n "$later" ]]; then
+    local sec
+    case "$later" in
+      [1-9]h|[1-9][0-9]h) sec=$(( ${later%h} * 3600 )) ;;
+      [1-9]d|[1-9][0-9]d) sec=$(( ${later%d} * 86400 )) ;;
+      *) die "--later: ore o giorni, es. 24h o 7d" ;;
+    esac
+    [[ "$TYPE" == editor ]] && die "${D} è il pannello di ${STATIC_SITE}: mcdx sites editor ${STATIC_SITE} off"
+    [[ -f "${DELETE_DIR}/${D}" ]] && die "${D}: eliminazione già prevista il $(date -d "@$(delete_at "$D")" '+%F %H:%M') (annulla: mcdx delete ${D} --cancel)."
+    if [[ $yes == 0 ]]; then
+      read -rp "Scrivi il dominio per confermare l'eliminazione di ${D} tra ${later}: " confirm; confirm="$(confirm_clean "$confirm")"
+      [[ "$confirm" == "$D" ]] || die "Conferma non valida, nessuna modifica."
+    fi
+    local era=0; [[ "$STATUS" == suspended ]] && era=1
+    [[ $era == 1 ]] || ( cmd_suspend "$D" ) >/dev/null || warn "${D}: non sospeso"
+    mkdir -p "$DELETE_DIR"; chmod 700 "$DELETE_DIR"
+    printf 'at=%s
+was_suspended=%s
+archive=%s
+' "$(( $(date +%s) + sec ))" "$era" "$archive" > "${DELETE_DIR}/${D}"
+    delete_timer
+    log "${D}: sospeso, verrà eliminato il $(date -d "@$(delete_at "$D")" '+%F %H:%M') (con archivio di sicurezza)"
+    echo "  Per annullare: mcdx delete ${D} --cancel" >&2
+    return 0
+  fi
   [[ "$TYPE" == editor ]] && die "${D} è il pannello di ${STATIC_SITE}: mcdx sites editor ${STATIC_SITE} off"
   if [[ -n "${EDITOR:-}" ]]; then ( cmd_static_editor "$D" off ) || warn "Pannello ${EDITOR} non rimosso."; load_site "$target"; fi
 
@@ -1678,9 +1760,11 @@ SQL
     rm -f "${CERTS_DIR}/${D}.crt" "${CERTS_DIR}/${D}.key"
     warn "Il record DNS di ${D} punta ancora al tunnel: eliminalo dal pannello Cloudflare se non serve più."
   fi
+  rm -f "${DELETE_DIR}/${D}"
   reload_f2b
   logs_setup
   bleemeo_sync
+  if [[ "${AUTHELIA:-0}" == 1 ]]; then ( authelia_render ) >/dev/null 2>&1 || true; fi   # se era l'indirizzo del login, lo prende un altro sito
   log "${D} eliminato"
 }
 
@@ -1747,14 +1831,15 @@ site_json() {  # il sito caricato come oggetto JSON (stesse chiavi in mcdx list 
   local motore="${TYPE:-php}" scade="" online="${CDN:-server}"
   scade="$(cert_scade)"
   [[ "$motore" == static ]] && online="${CDN:-server}" || online=""
-  printf '{"domain":%s,"kind":%s,"kind_set":%s,"engine":%s,"status":%s,"php":%s,"https":%s,"https_expires":%s,"access":%s,"authelia":%s,"database":%s,"cms":%s,"static_copy":%s,"online":%s,"noindex":%s,"noindex_dev":%s,"sleep_after_min":%s,"asleep":%s,"locked":%s,"created":%s}' \
+  printf '{"domain":%s,"kind":%s,"kind_set":%s,"engine":%s,"status":%s,"php":%s,"https":%s,"https_expires":%s,"access":%s,"authelia":%s,"database":%s,"cms":%s,"static_copy":%s,"online":%s,"noindex":%s,"noindex_dev":%s,"sleep_after_min":%s,"asleep":%s,"locked":%s,"delete_at":%s,"created":%s}' \
     "$(json_str "$D")" "$(json_str "$(site_tag)")" "$(json_bool "$([[ -n "${TAG:-}" ]] && echo 1)")" "$(json_str "$motore")" \
     "$(json_or_null "${STATUS:-}")" "$(if [[ "$motore" == static ]]; then printf null; else json_or_null "${PHP_VER:-}"; fi)" \
     "$(json_bool "$([[ -n "$scade" ]] && echo 1)")" "$(json_or_null "$scade")" \
     "$(json_bool "${ACCESS:-0}")" "$(json_bool "${AUTHELIA:-0}")" \
     "$(json_or_null "${DB_NAME:-}")" "$(json_or_null "${CMS:-}")" "$(json_or_null "${STATIC_SITE:-}")" "$(json_or_null "$online")" \
     "$(json_bool "${NOINDEX:-0}")" "$(json_bool "${SVILUPPO:-0}")" "$(json_int "${SLEEP_AFTER:-0}")" "$(json_bool "${ASLEEP:-0}")" \
-    "$(json_bool "$([[ -f "${LOCK_DIR}/${D}" ]] && echo 1)")" "$(json_or_null "${CREATED:-}")"
+    "$(json_bool "$([[ -f "${LOCK_DIR}/${D}" ]] && echo 1)")" \
+    "$(json_or_null "$(da="$(delete_at "$D")"; [[ -n "$da" ]] && date -d "@${da}" '+%F %T')")" "$(json_or_null "${CREATED:-}")"
 }
 
 json_list() {  # "a,b,c" → ["a","b","c"]

@@ -49,6 +49,7 @@ Replace `<domain>` with your site. Every option: `mcdx help` and `mcdx sites` on
 | `mcdx promote <staging> <site>` | staging code to the site (database excluded) |
 | `mcdx suspend <domain>` · `resume <domain>` | offline / back online (data untouched) |
 | `mcdx delete <domain>` | delete the site (with a final archive) |
+| `mcdx delete <domain> --later 24h` | suspend now, delete later; `--cancel` to undo |
 | `mcdx www <domain> on\|off` | add or remove `www.<domain>` |
 | `mcdx ssl <domain>` | retry the HTTPS certificate |
 | `mcdx php <domain> <version> [--snap]` | change PHP version (`--snap`: snapshot first) |
