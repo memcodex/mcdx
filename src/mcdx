@@ -2872,7 +2872,7 @@ cmd_wp_lock() {
   load_site "$1"
   case "${2:-status}" in
     on)     is_locked && die "${D} è già bloccato."; lock_on
-            [[ "${LOCAL_CACHE:-0}" == 1 ]] && local_cache_purge ;;   # plugin o tema aggiornati: pagine da rifare
+            if [[ "${LOCAL_CACHE:-0}" == 1 ]]; then local_cache_purge; fi ;;   # plugin o tema aggiornati: pagine da rifare
     off)    is_locked || die "${D} non è bloccato."; lock_off ;;
     status) if is_locked; then echo "${D}: bloccato dal $(date -r "${LOCK_DIR}/${D}" '+%F %H:%M')"; else echo "${D}: non bloccato"; fi ;;
     *) die "Uso: mcdx wp-lock <dominio> on|off|status" ;;
@@ -14342,5 +14342,11 @@ print(json.dumps({"format": 1, "mcdx": os.environ["MCDX_VER"], "command": argv, 
 PY
   rm -f "$passi" "$uscita" "$errori"
   exit "$rc"
+fi
+if [[ -n "${MCDX_JSON_ACT:-}" && " wp dati data " != *" $cmd "* ]]; then
+  # per il resoconto JSON: un comando arrivato in fondo senza errori è riuscito, anche se la sua ultima
+  # riga è un test falso («[[ … ]] && …»). Gli errori veri fermano prima (set -e, die) e non passano di qui.
+  # (senza errtrace l'ERR scatta qui solo quando mcdx_dispatch torna con un codice ≠ 0: un errore dentro ferma prima)
+  trap 'exit 0' ERR
 fi
 mcdx_dispatch "$cmd" "$@"
