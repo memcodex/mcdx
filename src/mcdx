@@ -7142,15 +7142,24 @@ sec = dict(l.split("=", 1) for l in open(secf).read().split() if "=" in l)
 db = json.load(open(dbf)) if os.path.exists(dbf) else {}
 # password cambiate dagli utenti in Authelia («Password dimenticata»): stanno in users.yml, si tengono
 if os.path.exists(usersf):
-    cur = None
+    # Si legge utente per utente: Authelia, quando riscrive il file, mette «password» PRIMA di «email»
+    # (prima si abbinava la password all'utente precedente e un cambio di password andava perso).
+    blocchi, cur = [], None
     for l in open(usersf):
-        # scritto da mcdx ('…') o riscritto da Authelia dopo un cambio di password ("…" o senza virgolette)
-        m = re.match(r"""\s+email:\s*['"]?([^'"\s]+)['"]?""", l)
-        if m:
-            cur = m.group(1).lower(); continue
-        m = re.match(r"""\s+password:\s*['"]?([^'"\s]+)['"]?""", l)
-        if m and cur in db and db[cur] != m.group(1):
-            db[cur] = m.group(1)
+        if re.match(r"""^\s{1,8}['"]?[A-Za-z0-9._@+-]+['"]?:\s*$""", l) and not re.match(r"^\s*(groups|users):", l):
+            ind = len(l) - len(l.lstrip())
+            if cur is None or ind <= cur["ind"]:
+                cur = {"ind": ind}; blocchi.append(cur)
+            continue
+        if cur is None:
+            continue
+        for k in ("email", "password"):   # scritto da mcdx ('…') o da Authelia ("…" o senza virgolette)
+            m = re.match(r"""\s+%s:\s*['"]?([^'"\s]+)['"]?\s*$""" % k, l)
+            if m: cur[k] = m.group(1)
+    for b in blocchi:
+        e = (b.get("email") or "").lower()
+        if e in db and b.get("password") and db[e] != b["password"]:
+            db[e] = b["password"]
     o = os.umask(0o077); json.dump(db, open(dbf, "w"), indent=1); os.umask(o)
 sites, dove = {}, {}
 for l in lines.splitlines():
