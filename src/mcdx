@@ -4327,6 +4327,14 @@ PY
   chown -R "${u}:${u}" "$q"; chmod 750 "$q"; chmod 640 "${q}/static-status.json"
 }
 
+publish_lock() {  # $1 sito; fd 7 già aperto. La coda automatica salta un giro; chi chiede una pubblicazione (comando,
+  # pannello, noindex subito dopo un cambio di tema) aspetta che finisca quella in corso, fino a 15 minuti.
+  flock -n 7 && return 0
+  [[ "${PUBLISH_NOWAIT:-0}" == 1 ]] && die "Pubblicazione di ${1} già in corso."
+  echo "  attendo la pubblicazione di ${1} già in corso…" >&2
+  flock -w 900 7 || die "Pubblicazione di ${1} ancora in corso dopo 15 minuti: riprova più tardi."
+}
+
 # Pubblica la copia statica del sito $1 (statico). $2 = --force per saltare i controlli
 static_publish() {
   local site="$1" force="${2:-}"
@@ -4337,7 +4345,7 @@ static_publish() {
   local S_D="$D" S_ROOT="$ROOT" S_PUBLIC="$PUBLIC" cms="$CMS" target
   target="$(static_target_url)"
   exec 7>"/run/mcdx-static-${S_D}.lock"
-  flock -n 7 || die "Pubblicazione di ${S_D} già in corso."
+  publish_lock "$S_D"
 
   # completa o incrementale: solo le pagine toccate, se il CMS le ha elencate e niente tocca tutto il sito
   local q mode=completa cur last full_ts n_urls=0
@@ -6813,7 +6821,7 @@ cmd_static_queue() {
       last="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["ts"])' "${q}/static-status.json" 2>/dev/null || echo 0)"
       if [[ $req == 1 ]] || { [[ "$STATIC_AUTO" == 1 ]] && (( dirty > last && now - dirty >= STATIC_DELAY )); }; then
         rm -f "${q}/static-request"
-        ( static_publish "$site" ) >/dev/null 2>&1 || true
+        ( PUBLISH_NOWAIT=1 static_publish "$site" ) >/dev/null 2>&1 || true
       fi
       exit 0 ) || true
   done
@@ -13165,7 +13173,7 @@ src_publish() {  # mcdx sites publish per i siti con sorgente git/upload
   load_site "$site"
   target="$(static_target_url)"
   exec 7>"/run/mcdx-static-${D}.lock"
-  flock -n 7 || die "Pubblicazione di ${D} già in corso."
+  publish_lock "$D"
   static_status_write "$D" "in corso" "Pubblicazione in corso" ""
   rel="releases/$(date +%Y%m%d-%H%M%S)"
   mkdir -p "${ROOT}/releases"
@@ -13215,7 +13223,7 @@ print(t)' "${ROOT}/src" 2>/dev/null || echo 0)"
   fi
   [[ $req == 1 ]] || return 0
   rm -f "${q}/static-request"
-  ( src_publish "$D" ) >/dev/null 2>&1 || true
+  ( PUBLISH_NOWAIT=1 src_publish "$D" ) >/dev/null 2>&1 || true
 }
 
 cmd_static_key() {  # mcdx sites key <dominio> add "<chiave pubblica>" | list | remove <n>
