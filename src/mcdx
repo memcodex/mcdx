@@ -6846,6 +6846,60 @@ cmd_static_convert() {
   [[ "$STATIC_CACHE" == 1 ]] || echo "Con il dominio su Cloudflare: mcdx cache ${D} on (tutto il sito in cache, svuotata a ogni pubblicazione)." >&2
 }
 
+# mcdx wp-export <dominio> [file.zip]: WordPress completo (file + database) da installare su un altro hosting.
+# Senza i pezzi legati a questo server (plugin mcdx in mu-plugins, cache) e con wp-config.php senza le credenziali di qui.
+cmd_wp_export() {
+  [[ $# -ge 1 ]] || die "Uso: mcdx wp-export <dominio> [file.zip]"
+  load_site "${1,,}"
+  [[ -f "${PUBLIC}/wp-config.php" && -n "${DB_NAME:-}" ]] || die "${D} non è un WordPress (per una copia statica: mcdx sites export ${D})."
+  local out="${2:-}" tmp casa
+  if [[ -z "$out" ]]; then mkdir -p "$ARCHIVE_DIR"; chmod 700 "$ARCHIVE_DIR"; out="${ARCHIVE_DIR}/${D}-wordpress-$(date +%Y%m%d-%H%M).zip"; fi
+  ensure_wpcli
+  casa="$(wp_site option get home 2>/dev/null || echo "https://${D}")"
+  tmp="$(mktemp -d /var/www/.export-XXXX)"; chmod 700 "$tmp"
+  log "Database di ${D}"
+  mysqldump --single-transaction --quick --routines --triggers --no-tablespaces "$DB_NAME" > "${tmp}/database.sql" || { rm -rf "$tmp"; die "Dump del database non riuscito."; }
+  log "Archivio di file e database"
+  python3 - "$PUBLIC" "${tmp}/database.sql" "$out" "$casa" "$D" <<'PYEOF' || { rm -rf "$tmp"; die "Archivio non creato."; }
+import os, re, sys, zipfile
+pub, sql, out, casa, dom = sys.argv[1:6]
+salta_dir = {os.path.join(pub, "wp-content", d) for d in ("cache", "upgrade", "mcdx-pacchetti", "uploads/mcdx-static")}
+def salta(f):
+    rel = os.path.relpath(f, pub)
+    return re.match(r"wp-content/mu-plugins/mcdx-[^/]*\.php$", rel) or rel in (".mcdx-wake", "wp-config.php")
+n = 0
+with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+    for base, dirs, files in os.walk(pub):
+        dirs[:] = sorted(d for d in dirs if os.path.join(base, d) not in salta_dir)
+        for f in sorted(files):
+            p = os.path.join(base, f)
+            if salta(p) or os.path.islink(p): continue
+            z.write(p, "sito/" + os.path.relpath(p, pub)); n += 1
+    cfg = open(os.path.join(pub, "wp-config.php"), encoding="utf-8", errors="replace").read()
+    for k, v in (("DB_NAME", "nome_database"), ("DB_USER", "utente_database"), ("DB_PASSWORD", "password_database"), ("DB_HOST", "localhost")):
+        cfg = re.sub(r"(define\(\s*['\"]%s['\"]\s*,\s*)(['\"]).*?\2" % k, lambda m: m.group(1) + "'" + v + "'", cfg)
+    cfg = re.sub(r"\n.*(MCDX|mcdx).*\n", "\n", cfg)   # righe aggiunte da mcdx per questo server
+    z.writestr("sito/wp-config.php", cfg)
+    z.write(sql, "database.sql")
+    z.writestr("LEGGIMI.txt", """Copia completa di WordPress: %s (indirizzo attuale: %s)
+
+1. Carica il contenuto della cartella «sito» nella cartella pubblica del nuovo hosting.
+2. Crea un database vuoto e importa database.sql (phpMyAdmin → Importa, oppure: mysql nome < database.sql).
+3. In sito/wp-config.php scrivi nome, utente, password e host del nuovo database.
+4. Se l'indirizzo cambia, sostituiscilo nel database:  wp search-replace '%s' 'https://nuovo-dominio.it' --all-tables
+   (senza WP-CLI: un plugin come Better Search Replace).
+5. Entra in WordPress, salva una volta Impostazioni → Permalink, poi controlla il sito.
+
+Non ci sono i plugin di MCDX legati al server (pubblicazione statica, accesso con Authelia, email del server):
+sul nuovo hosting servono il suo invio email e le sue protezioni.
+""" % (dom, casa, casa))
+print(n, file=sys.stderr)
+PYEOF
+  rm -rf "$tmp"; chmod 600 "$out"
+  log "Copia di ${D}: ${out} ($(du -h "$out" | cut -f1))"
+  echo "  Contiene i dati del sito (utenti, ordini, messaggi): trattala come un backup." >&2
+}
+
 cmd_static_export() {  # mcdx sites export <dominio> [file.zip|-] [--version AAAAMMGG-HHMMSS]
   [[ $# -ge 1 ]] || die "Uso: mcdx sites export <dominio> [file.zip|-] [--version <versione>]   (- = sullo standard output)"
   local dom="${1,,}" out="" rel=""; shift
@@ -14830,6 +14884,7 @@ case "$cmd" in
   refresh) cmd_refresh "$@" ;;
   wp-autoupdate) cmd_wp_autoupdate "$@" ;;
   wp-check) cmd_wp_check "$@" ;;
+  wp-export) cmd_wp_export "$@" ;;
   tune)    cmd_tune ;;
   snap)    cmd_snap    "$@" ;;
   promote) cmd_promote "$@" ;;

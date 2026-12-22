@@ -51,6 +51,7 @@ Replace `<domain>` with your site. Every option: `mcdx help` and `mcdx sites` on
 | `mcdx clone <source> <new>` | copy of a site (e.g. staging), password protected |
 | `mcdx promote <staging> <site>` | staging code to the site (database excluded) |
 | `mcdx suspend <domain>` · `resume <domain>` | offline / back online (data untouched) |
+| `mcdx wp-export <domain> [file.zip]` | full WordPress copy (files + database) for another hosting, without this server's credentials and mcdx plugins |
 | `mcdx delete <domain>` | delete the site (with a final archive) |
 | `mcdx suspend <domain> --maintenance` | «under maintenance» page until `mcdx resume` |
 | `mcdx status [--json]` | server status: services, memory, disks, system updates, certificates expiring |

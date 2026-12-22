@@ -51,6 +51,7 @@ Sostituisci `<dominio>` con il tuo sito. Tutte le opzioni: `mcdx help` e `mcdx s
 | `mcdx clone <sorgente> <nuovo>` | copia di un sito (es. staging), protetta da password |
 | `mcdx promote <staging> <sito>` | porta sul sito il codice dello staging (database escluso) |
 | `mcdx suspend <dominio>` · `resume <dominio>` | offline / di nuovo online (dati intatti) |
+| `mcdx wp-export <dominio> [file.zip]` | copia completa di WordPress (file + database) per un altro hosting, senza le credenziali di questo server né i plugin di mcdx |
 | `mcdx delete <dominio>` | elimina il sito (con archivio finale) |
 | `mcdx suspend <dominio> --maintenance` | pagina «in manutenzione» fino a `mcdx resume` |
 | `mcdx status [--json]` | stato del server: servizi, memoria, dischi, aggiornamenti di sistema, certificati in scadenza |
