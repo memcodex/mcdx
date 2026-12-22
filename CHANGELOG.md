@@ -7,7 +7,7 @@ Versions follow [semantic versioning](https://semver.org/).
 First public release of MCDX JAM Suite: MCDX Server, MCDX Sites and MCDX Pages.
 
 **MCDX Server**
-- `mcdx`: WordPress sites, several PHP versions, a kind for each site in `mcdx list` (sviluppo, cms, online; `mcdx tag`), HTTPS, staging, clones and promotion, import from other hosts;
+- `mcdx`: WordPress sites, several PHP versions, a kind for each site in `mcdx list` (sviluppo, cms, online; `mcdx tag`), `--json` output for `list` and `info`, HTTPS, staging, clones and promotion, import from other hosts;
   copies send no email (`mcdx mail-stop`, also for any WordPress in development)
   (`mcdx import`, MCDX Migrate plugin).
 - Access with Authelia on the server (password and second factor) or Cloudflare Access; single sign-on into

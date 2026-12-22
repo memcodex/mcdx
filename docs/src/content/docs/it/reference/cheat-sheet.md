@@ -41,6 +41,7 @@ Sostituisci `<dominio>` con il tuo sito. Tutte le opzioni: `mcdx help` e `mcdx s
 | `mcdx list [sviluppo\|cms\|online]` | elenco dei siti e stato, anche di un solo tipo |
 | `mcdx tag <dominio> sviluppo\|cms\|online\|auto` | etichetta del sito (auto: la ricava mcdx) |
 | `mcdx info <dominio>` | dettagli e credenziali del database |
+| `mcdx list --json`, `mcdx info <dominio> --json` | gli stessi dati in JSON, per script e pannelli ([Output JSON](/it/reference/json/)) |
 | `mcdx create <dominio> [--php 8.3] [--no-www]` | sito vuoto |
 | `mcdx wordpress <dominio> --admin-email E` | crea il sito e installa WordPress |
 | `mcdx sites create <dominio> --admin-email E` | WordPress su `cms.<dominio>` + copia statica |

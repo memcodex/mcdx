@@ -41,6 +41,7 @@ Replace `<domain>` with your site. Every option: `mcdx help` and `mcdx sites` on
 | `mcdx list [sviluppo\|cms\|online]` | sites and status, optionally only one kind |
 | `mcdx tag <domain> sviluppo\|cms\|online\|auto` | label a site (auto: guessed by mcdx) |
 | `mcdx info <domain>` | details and database credentials |
+| `mcdx list --json`, `mcdx info <domain> --json` | the same as JSON, for scripts and panels ([JSON output](/reference/json/)) |
 | `mcdx create <domain> [--php 8.3] [--no-www]` | empty site |
 | `mcdx wordpress <domain> --admin-email E` | create the site and install WordPress |
 | `mcdx sites create <domain> --admin-email E` | WordPress on `cms.<domain>` + static copy |

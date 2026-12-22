@@ -21,6 +21,7 @@
 #    mcdx www     <dominio> on|off                  aggiunge o toglie www.<dominio>
 #    mcdx self-update [--file F | --url URL]         aggiorna mcdx (dal computer: mcdx server update)
 #    mcdx list [sviluppo|cms|online] elenco siti e stato (solo quelli con l'etichetta indicata)
+#    --json                          con list e info: output JSON per il pannello e gli script (reference/json)
 #    mcdx tag <dominio> sviluppo|cms|online|auto   etichetta del sito (auto: la ricava mcdx)
 #    mcdx version                    versione di MCDX Server installata
 #    mcdx data                       dove stanno i dati: fuso orario, regola DATI=ue, servizi esterni usati dai siti
@@ -312,7 +313,31 @@ dati_ue_no() {  # servizio con i dati fuori UE: rifiutato sui server con DATI=ue
   die "Questo server tiene i dati nell'Unione Europea (DATI=ue in ${CONF_DIR}/mcdx.conf): $1 passa da Cloudflare (USA).${2:+ Usa invece: $2}"
 }
 warn() { echo -e "\033[1;33m[!] $*\033[0m" >&2; }
-die()  { echo -e "\033[1;31m[x] $*\033[0m" >&2; exit 1; }
+die()  {
+  echo -e "\033[1;31m[x] $*\033[0m" >&2
+  [[ "${MCDX_JSON:-0}" == 1 ]] && printf '{"format":1,"error":%s}\n' "$(json_str "$*")"
+  exit 1
+}
+
+# ----------------------------------------------------------------- output --json (per il pannello e gli script)
+# Formato stabile, documentato in reference/json: chiavi in inglese, valori come li scrive mcdx.
+# Mai password o chiavi nell'output.
+MCDX_JSON=0
+json_str() {   # stringa JSON
+  local s="$1"
+  s="${s//\\/\\\\}"; s="${s//\"/\\\"}"; s="${s//$'\n'/\\n}"; s="${s//$'\r'/\\r}"; s="${s//$'\t'/\\t}"
+  s="$(printf '%s' "$s" | tr -d '\000-\010\013\014\016-\037')"
+  printf '"%s"' "$s"
+}
+json_or_null() { if [[ -n "$1" && "$1" != - ]]; then json_str "$1"; else printf 'null'; fi; }
+json_bool()    { if [[ "$1" == 1 || "$1" == true ]]; then printf 'true'; else printf 'false'; fi; }
+json_int()     { if [[ "$1" =~ ^[0-9]+$ ]]; then printf '%s' "$1"; else printf 'null'; fi; }
+cert_scade() {  # data di scadenza del certificato del sito caricato (AAAA-MM-GG), vuota se non c'è
+  local c="/etc/letsencrypt/live/${D}/fullchain.pem"
+  [[ -f "$c" ]] || c="${CERTS_DIR}/${D}.crt"
+  [[ -f "$c" ]] || return 0
+  date -u -d "$(openssl x509 -enddate -noout -in "$c" 2>/dev/null | cut -d= -f2)" +%F 2>/dev/null || true
+}
 
 MCDX_VERSION="0.1.0-dev"   # la imposta build.sh
 MCDX_BUILD=""               # impronta del pacchetto, la imposta build.sh
@@ -1638,6 +1663,23 @@ cmd_list() {  # mcdx list [sviluppo|cms|online]
   [[ -z "$filtro" || " ${SITE_TAGS} " == *" ${filtro} "* ]] || die "Uso: mcdx list [sviluppo|cms|online]"
   shopt -s nullglob
   local files=("$SITES_DIR"/*.conf)
+  if [[ "$MCDX_JSON" == 1 ]]; then
+    local righe=() f
+    for f in "${files[@]}"; do
+      local r; r="$(
+        site_defaults; STATUS=""; PHP_VER=""; DB_NAME=""; CREATED=""; WWW=0
+        # shellcheck disable=SC1090
+        source "$f"
+        tg="$(site_tag)"
+        [[ -z "$filtro" || "$tg" == "$filtro" ]] || exit 0
+        site_json
+      )"
+      [[ -n "$r" ]] && righe+=("$r")
+    done
+    local IFS=,
+    printf '{"format":1,"mcdx":%s,"sites":[%s]}\n' "$(json_str "$MCDX_VERSION")" "${righe[*]}"
+    return 0
+  fi
   [[ ${#files[@]} -eq 0 ]] && { echo "Nessun sito gestito."; return; }
   printf '%-32s %-9s %-10s %-5s %-6s %-26s %s\n' DOMINIO TIPO STATO PHP HTTPS DATABASE CREATO
   local f
@@ -1658,9 +1700,27 @@ cmd_list() {  # mcdx list [sviluppo|cms|online]
   done
 }
 
+site_json() {  # il sito caricato come oggetto JSON (stesse chiavi in mcdx list --json e mcdx info --json)
+  local motore="${TYPE:-php}" scade="" online="${CDN:-server}"
+  scade="$(cert_scade)"
+  [[ "$motore" == static ]] && online="${CDN:-server}" || online=""
+  printf '{"domain":%s,"kind":%s,"kind_set":%s,"engine":%s,"status":%s,"php":%s,"https":%s,"https_expires":%s,"access":%s,"authelia":%s,"database":%s,"cms":%s,"static_copy":%s,"online":%s,"noindex":%s,"sleep_after_min":%s,"asleep":%s,"locked":%s,"created":%s}' \
+    "$(json_str "$D")" "$(json_str "$(site_tag)")" "$(json_bool "$([[ -n "${TAG:-}" ]] && echo 1)")" "$(json_str "$motore")" \
+    "$(json_or_null "${STATUS:-}")" "$(if [[ "$motore" == static ]]; then printf null; else json_or_null "${PHP_VER:-}"; fi)" \
+    "$(json_bool "$([[ -n "$scade" ]] && echo 1)")" "$(json_or_null "$scade")" \
+    "$(json_bool "${ACCESS:-0}")" "$(json_bool "${AUTHELIA:-0}")" \
+    "$(json_or_null "${DB_NAME:-}")" "$(json_or_null "${CMS:-}")" "$(json_or_null "${STATIC_SITE:-}")" "$(json_or_null "$online")" \
+    "$(json_bool "${NOINDEX:-0}")" "$(json_int "${SLEEP_AFTER:-0}")" "$(json_bool "${ASLEEP:-0}")" \
+    "$(json_bool "$([[ -f "${LOCK_DIR}/${D}" ]] && echo 1)")" "$(json_or_null "${CREATED:-}")"
+}
+
 cmd_info() {
   [[ $# -ge 1 ]] || usage 1
   load_site "$1"
+  if [[ "$MCDX_JSON" == 1 ]]; then
+    printf '{"format":1,"mcdx":%s,"site":%s}\n' "$(json_str "$MCDX_VERSION")" "$(site_json)"
+    return 0
+  fi
   local proto=http; has_cert && proto=https
   cat <<EOF
 
@@ -13875,7 +13935,12 @@ detect_server
 detect_php
 migrate_auth
 
+# --json in qualsiasi posizione: output per il pannello e gli script (per ora: list, info)
+args=(); for a in "$@"; do if [[ "$a" == --json ]]; then MCDX_JSON=1; else args+=("$a"); fi; done
+set -- "${args[@]}"
+[[ $# -ge 1 ]] || usage 1
 cmd="$1"; shift
+if [[ "$MCDX_JSON" == 1 && " list info " != *" $cmd "* ]]; then die "--json non è ancora disponibile per «${cmd}» (per ora: list, info)."; fi
 case "$cmd" in
   create)  cmd_create  "$@" ;;
   ssl)     cmd_ssl     "$@" ;;
