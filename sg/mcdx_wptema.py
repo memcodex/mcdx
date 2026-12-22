@@ -1592,6 +1592,16 @@ function mcdx_sostituisci($html, $post) {
     return preg_replace_callback('/\{\{([^}]+)\}\}/', function ($m) use ($post) { return mcdx_valore($m[1], $post); }, $html);
 }
 
+// opzioni della voce in Aspetto → Menu: "Apri il link in una nuova scheda", relazione (XFN), attributo title
+function mcdx_menu_link($v) {
+    $rel = trim((string) ($v->xfn ?? ''));
+    $h = '';
+    if (($v->target ?? '') === '_blank') { $h .= ' target="_blank"'; $rel = trim($rel . ' noopener'); }
+    if ($rel !== '') $h .= ' rel="' . esc_attr($rel) . '"';
+    if (trim((string) ($v->attr_title ?? '')) !== '') $h .= ' title="' . esc_attr($v->attr_title) . '"';
+    return $h;
+}
+
 function mcdx_menu($attrs) {
     $luogo = isset($attrs['luogo']) ? $attrs['luogo'] : 'principale';
     $loc = get_nav_menu_locations();
@@ -1610,7 +1620,7 @@ function mcdx_menu($attrs) {
         $a = $liv === 0 ? ($attrs['a'] ?? '') : '';
         $qui_v = trailingslashit($v->url) === $qui;
         $out = '<li' . $c($li) . '><a' . $c($a . ($att && $liv === 0 ? ' active' : '')) . ($qui_v ? ' aria-current="page"' : '')
-             . ($sotto ? ' aria-haspopup="true"' : '') . ' href="' . esc_url($v->url) . '">' . esc_html($v->title) . '</a>'
+             . ($sotto ? ' aria-haspopup="true"' : '') . ' href="' . esc_url($v->url) . '"' . mcdx_menu_link($v) . '>' . esc_html($v->title) . '</a>'
              . ($sotto ? '<ul class="mcdx-sottomenu">' . $h . '</ul>' : '') . '</li>';
         return [$out, $att];
     };

@@ -26,6 +26,7 @@ First public release of MCDX JAM Suite: MCDX Server, MCDX Sites and MCDX Pages.
 - Server profiles (`mcdx profile`), log cleanup, Bleemeo monitoring URLs, `mcdx version` with package check.
 
 **MCDX Sites**
+- WordPress themes: menu items keep "Open link in a new tab", the link relationship (XFN) and the title attribute set in Appearance → Menus.
 - Static copy of WordPress sites with the CMS on a subdomain; Pagefind search; privacy-friendly click counter.
 - Template → WordPress block theme: fields, taxonomies, content types (`data-mcdx-tipo`), menus, sample content,
   theme screenshot, automatic phone menu.
