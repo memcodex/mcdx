@@ -39,6 +39,7 @@ Password e chiavi non compaiono mai (la password del database si legge con `mcdx
 | `online` | per un sito statico: dove è servito (`server`, `cfpages`, `scaleway`…) |
 | `noindex` | fuori dai motori di ricerca (`mcdx sites noindex`) |
 | `noindex_dev` | copia di sviluppo: sempre fuori dai motori di ricerca |
+| `maintenance` | sospeso con la pagina «in manutenzione» (`mcdx suspend --maintenance`) |
 | `delete_at` | eliminazione prevista con `mcdx delete --later` (`null` se nessuna) |
 | `sleep_after_min`, `asleep` | pausa automatica del CMS in minuti (0 = spenta) e se dorme adesso |
 | `locked` | file di WordPress bloccati in scrittura |

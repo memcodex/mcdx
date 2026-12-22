@@ -614,9 +614,28 @@ reload_fpm() { systemctl reload "php${PHP_VER}-fpm"; }
 # fail2ban legge i log dei siti con un glob: va ricaricato quando cambiano
 reload_f2b() { fail2ban-client reload wordpress-login >/dev/null 2>&1 || true; }
 
+MAINT_DIR="${CONF_DIR}/maintenance"   # siti sospesi «in manutenzione» (mcdx suspend --maintenance): pagina più gentile
+in_manutenzione() { [[ -f "${MAINT_DIR}/${D}" ]]; }
+pagina_503() { if in_manutenzione; then echo maintenance.html; else echo suspended.html; fi; }
+
 ensure_suspended_page() {
-  [[ -f "${SUSPENDED_DIR}/suspended.html" ]] && return
   mkdir -p "$SUSPENDED_DIR"
+  if [[ ! -f "${SUSPENDED_DIR}/maintenance.html" ]]; then
+    cat > "${SUSPENDED_DIR}/maintenance.html" <<'EOF'
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Sito in manutenzione</title>
+<style>body{font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;background:#f5f5f4;color:#292524}
+main{text-align:center;padding:2rem;max-width:34rem}h1{font-size:1.6rem;font-weight:500;margin:0 0 .5rem}p{margin:.25rem 0;color:#57534e}
+.en{margin-top:1.5rem;font-size:.9rem}</style></head>
+<body><main><h1>Sito in manutenzione</h1><p>Stiamo lavorando al sito: torna a trovarci tra poco.</p>
+<p class="en" lang="en">This site is undergoing maintenance. Please check back soon.</p></main></body></html>
+EOF
+    chmod 644 "${SUSPENDED_DIR}/maintenance.html"
+  fi
+  [[ -f "${SUSPENDED_DIR}/suspended.html" ]] && return
   cat > "${SUSPENDED_DIR}/suspended.html" <<'EOF'
 <!doctype html>
 <html lang="it"><head><meta charset="utf-8">
@@ -770,8 +789,8 @@ EOF
   elif [[ "$1" == suspended ]]; then
     cat <<EOF
 
-    error_page 503 /suspended.html;
-    location = /suspended.html { root ${SUSPENDED_DIR}; internal; }
+    error_page 503 /$(pagina_503);
+    location = /$(pagina_503) { root ${SUSPENDED_DIR}; internal; add_header Retry-After 3600 always; }
     location / { return 503; }
 EOF
   elif [[ "${TYPE:-php}" == app ]]; then
@@ -1170,10 +1189,10 @@ EOF
     <Directory ${PUBLIC}/.well-known/acme-challenge>
         Require all granted
     </Directory>
-    ErrorDocument 503 /suspended.html
+    ErrorDocument 503 /$(pagina_503)
     RewriteEngine On
     RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
-    RewriteCond %{REQUEST_URI} !=/suspended.html
+    RewriteCond %{REQUEST_URI} !=/$(pagina_503)
     RewriteRule ^ - [R=503,L]
 EOF
   elif [[ "${TYPE:-php}" == static ]]; then
@@ -1539,10 +1558,17 @@ cmd_ssl() {
   fi
 }
 
-cmd_suspend() {
+cmd_suspend() {  # mcdx suspend <dominio> [--maintenance]: 503 con la pagina «sospeso» o «in manutenzione»
   [[ $# -ge 1 ]] || usage 1
   load_site "$1"
-  [[ "$STATUS" == suspended ]] && die "${D} è già sospeso."
+  local manut=0
+  case "${2:-}" in --maintenance|--manutenzione) manut=1 ;; "") ;; *) die "Uso: mcdx suspend <dominio> [--maintenance]" ;; esac
+  if [[ "$STATUS" == suspended ]]; then
+    # già sospeso: si cambia solo la pagina mostrata
+    if [[ $manut == 1 ]] && ! in_manutenzione; then mkdir -p "$MAINT_DIR"; : > "${MAINT_DIR}/${D}"; write_vhost suspended; reload_web; log "${D}: ora mostra «in manutenzione»"; return 0; fi
+    die "${D} è già sospeso."
+  fi
+  if [[ $manut == 1 ]]; then mkdir -p "$MAINT_DIR"; chmod 700 "$MAINT_DIR"; : > "${MAINT_DIR}/${D}"; else rm -f "${MAINT_DIR}/${D}"; fi
   write_vhost suspended
   reload_web
   [[ -f "$POOL" ]] && mv "$POOL" "${POOL}.off" && reload_fpm
@@ -1555,7 +1581,8 @@ cmd_suspend() {
     else warn "${D}: cache di Cloudflare NON svuotata: le pagine salvate restano visibili (mcdx cache ${D} purge)"; fi
   fi
   bleemeo_sync
-  log "${D} sospeso (risponde 503, file e database intatti)"
+  if in_manutenzione; then log "${D} in manutenzione (risponde 503 con la pagina «Sito in manutenzione», file e database intatti)"
+  else log "${D} sospeso (risponde 503, file e database intatti)"; fi
   [[ "${CDN:-server}" == server ]] || warn "${D} è servito da ${CDN}: la copia lì resta online (mcdx sites cdn ${D} server per riportarlo sul server)."
 }
 
@@ -1566,6 +1593,7 @@ cmd_resume() {
   [[ -f "${POOL}.off" ]] && mv "${POOL}.off" "$POOL"
   [[ -f "$POOL" || "$TYPE" == static ]] || write_pool
   reload_fpm
+  rm -f "${MAINT_DIR}/${D}"
   write_vhost active
   reload_web
   [[ -f "$(wpcron_file).off" ]] && mv "$(wpcron_file).off" "$(wpcron_file)"
@@ -1760,7 +1788,7 @@ SQL
     rm -f "${CERTS_DIR}/${D}.crt" "${CERTS_DIR}/${D}.key"
     warn "Il record DNS di ${D} punta ancora al tunnel: eliminalo dal pannello Cloudflare se non serve più."
   fi
-  rm -f "${DELETE_DIR}/${D}"
+  rm -f "${DELETE_DIR}/${D}" "${MAINT_DIR}/${D}"
   reload_f2b
   logs_setup
   bleemeo_sync
@@ -1831,14 +1859,14 @@ site_json() {  # il sito caricato come oggetto JSON (stesse chiavi in mcdx list 
   local motore="${TYPE:-php}" scade="" online="${CDN:-server}"
   scade="$(cert_scade)"
   [[ "$motore" == static ]] && online="${CDN:-server}" || online=""
-  printf '{"domain":%s,"kind":%s,"kind_set":%s,"engine":%s,"status":%s,"php":%s,"https":%s,"https_expires":%s,"access":%s,"authelia":%s,"database":%s,"cms":%s,"static_copy":%s,"online":%s,"noindex":%s,"noindex_dev":%s,"sleep_after_min":%s,"asleep":%s,"locked":%s,"delete_at":%s,"created":%s}' \
+  printf '{"domain":%s,"kind":%s,"kind_set":%s,"engine":%s,"status":%s,"php":%s,"https":%s,"https_expires":%s,"access":%s,"authelia":%s,"database":%s,"cms":%s,"static_copy":%s,"online":%s,"noindex":%s,"noindex_dev":%s,"sleep_after_min":%s,"asleep":%s,"locked":%s,"maintenance":%s,"delete_at":%s,"created":%s}' \
     "$(json_str "$D")" "$(json_str "$(site_tag)")" "$(json_bool "$([[ -n "${TAG:-}" ]] && echo 1)")" "$(json_str "$motore")" \
     "$(json_or_null "${STATUS:-}")" "$(if [[ "$motore" == static ]]; then printf null; else json_or_null "${PHP_VER:-}"; fi)" \
     "$(json_bool "$([[ -n "$scade" ]] && echo 1)")" "$(json_or_null "$scade")" \
     "$(json_bool "${ACCESS:-0}")" "$(json_bool "${AUTHELIA:-0}")" \
     "$(json_or_null "${DB_NAME:-}")" "$(json_or_null "${CMS:-}")" "$(json_or_null "${STATIC_SITE:-}")" "$(json_or_null "$online")" \
     "$(json_bool "${NOINDEX:-0}")" "$(json_bool "${SVILUPPO:-0}")" "$(json_int "${SLEEP_AFTER:-0}")" "$(json_bool "${ASLEEP:-0}")" \
-    "$(json_bool "$([[ -f "${LOCK_DIR}/${D}" ]] && echo 1)")" \
+    "$(json_bool "$([[ -f "${LOCK_DIR}/${D}" ]] && echo 1)")" "$(json_bool "$(in_manutenzione && echo 1)")" \
     "$(json_or_null "$(da="$(delete_at "$D")"; [[ -n "$da" ]] && date -d "@${da}" '+%F %T')")" "$(json_or_null "${CREATED:-}")"
 }
 
