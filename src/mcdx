@@ -21,8 +21,8 @@
 #    mcdx www     <dominio> on|off                  aggiunge o toglie www.<dominio>
 #    mcdx self-update [--file F | --url URL]         aggiorna mcdx (dal computer: mcdx server update)
 #    mcdx list [sviluppo|cms|online] elenco siti e stato (solo quelli con l'etichetta indicata)
-#    --json                          con list, info, snap list, backup list|status, wp-check, access|sleep|mail-stop <dominio> status,
-#                                    email status, monitor status: output JSON per il pannello e gli script (reference/json)
+#    --json                          output JSON per il pannello e gli script: i dati per i comandi che leggono (list, info, snap list,
+#                                    backup list|status, wp-check, … status), un resoconto con esito e passi per tutti gli altri (reference/json)
 #    mcdx tag <dominio> sviluppo|cms|online|auto   etichetta del sito (auto: la ricava mcdx)
 #    mcdx version                    versione di MCDX Server installata
 #    mcdx data                       dove stanno i dati: fuso orario, regola DATI=ue, servizi esterni usati dai siti
@@ -307,16 +307,17 @@ if [[ -z "$TIMEZONE" ]]; then
   [[ "$TIMEZONE" =~ ^[A-Za-z_]+(/[A-Za-z0-9_+-]+)*$ ]] || TIMEZONE=UTC
 fi
 
-log()  { echo -e "\033[1;32m==> $*\033[0m" >&2; }
+log()  { echo -e "\033[1;32m==> $*\033[0m" >&2; [[ -n "${MCDX_JSON_ACT:-}" ]] && printf 'step\t%s\n' "$*" >> "$MCDX_JSON_ACT"; return 0; }
 dati_ue() { [[ "${DATI,,}" == ue ]]; }
 dati_ue_no() {  # servizio con i dati fuori UE: rifiutato sui server con DATI=ue
   dati_ue || return 0
   die "Questo server tiene i dati nell'Unione Europea (DATI=ue in ${CONF_DIR}/mcdx.conf): $1 passa da Cloudflare (USA).${2:+ Usa invece: $2}"
 }
-warn() { echo -e "\033[1;33m[!] $*\033[0m" >&2; }
+warn() { echo -e "\033[1;33m[!] $*\033[0m" >&2; [[ -n "${MCDX_JSON_ACT:-}" ]] && printf 'warn\t%s\n' "$*" >> "$MCDX_JSON_ACT"; return 0; }
 die()  {
   echo -e "\033[1;31m[x] $*\033[0m" >&2
-  [[ "${MCDX_JSON:-0}" == 1 ]] && printf '{"format":1,"error":%s}\n' "$(json_str "$*")"
+  if [[ -n "${MCDX_JSON_ACT:-}" ]]; then printf 'error\t%s\n' "$*" >> "$MCDX_JSON_ACT"
+  elif [[ "${MCDX_JSON:-0}" == 1 ]]; then printf '{"format":1,"error":%s}\n' "$(json_str "$*")"; fi
   exit 1
 }
 
@@ -3303,7 +3304,6 @@ cmd_snap_restore() {
 
 cmd_snap() {
   [[ $# -ge 1 ]] || die "Uso: mcdx snap <dominio> [nota] | snap list|restore|delete <dominio> ..."
-  [[ "$MCDX_JSON" == 1 && "$1" != list ]] && die "--json: per le istantanee solo «mcdx snap list <dominio>»."
   case "$1" in
     list)
       [[ $# -ge 2 ]] || die "Uso: mcdx snap list <dominio>"
@@ -10205,7 +10205,6 @@ cmd_backup() {
   done
   set -- "${args[@]}"
   local sub="${1:-}"; shift || true
-  [[ "$MCDX_JSON" == 1 && " list status " != *" ${sub} "* ]] && die "--json: per i backup solo «mcdx backup list» e «mcdx backup status»."
   case "$sub" in
     setup)   cmd_backup_setup "$@" ;;
     dests)   cmd_backup_dests ;;
@@ -14125,20 +14124,13 @@ detect_server
 detect_php
 migrate_auth
 
-# --json in qualsiasi posizione: output per il pannello e gli script (per ora: list, info)
+# --json in qualsiasi posizione: output per il pannello e gli script (reference/json)
 args=(); for a in "$@"; do if [[ "$a" == --json ]]; then MCDX_JSON=1; else args+=("$a"); fi; done
 set -- "${args[@]}"
 [[ $# -ge 1 ]] || usage 1
 cmd="$1"; shift
-if [[ "$MCDX_JSON" == 1 ]]; then
-  ok=0
-  case "$cmd" in
-    list|info|snap|backup|wp-check) ok=1 ;;    # snap e backup controllano da sé il sottocomando
-    access|sleep|mail-stop) [[ "${2:-status}" == status ]] && ok=1 ;;
-    email|mail|monitor) [[ "${1:-status}" == status ]] && ok=1 ;;
-  esac
-  [[ "$ok" == 1 ]] || die "--json non è disponibile per «${cmd} ${1:-}». Vedi reference/json: list, info, snap list, backup list|status, wp-check, access|sleep|mail-stop <dominio> status, email|monitor status."
-fi
+mcdx_dispatch() {
+local cmd="$1"; shift
 case "$cmd" in
   create)  cmd_create  "$@" ;;
   ssl)     cmd_ssl     "$@" ;;
@@ -14204,3 +14196,50 @@ case "$cmd" in
   -h|--help|help) usage 0 ;;
   *) die "Comando sconosciuto: $cmd (vedi: mcdx help)" ;;
 esac
+}
+
+# --json: i comandi che leggono danno i loro dati (reference/json); tutti gli altri un resoconto
+# {"ok", "exit_code", "steps", "warnings", "error", "output"}: i passi escono anche su stderr man mano
+json_legge() {
+  case "$1" in
+    list|info|wp-check) return 0 ;;
+    snap) [[ "${2:-}" == list ]] ;;
+    backup) [[ "${2:-}" == list || "${2:-}" == status ]] ;;
+    access|mail-stop) [[ "${3:-status}" == status ]] ;;
+    sleep) [[ $# -eq 1 || "${3:-status}" == status ]] ;;
+    email|mail|monitor) [[ "${2:-status}" == status ]] ;;
+    *) return 1 ;;
+  esac
+}
+if [[ "$MCDX_JSON" == 1 ]] && ! json_legge "$cmd" "$@"; then
+  passi="$(mktemp)"; uscita="$(mktemp)"; chmod 600 "$passi" "$uscita"
+  # processo separato (stesso mcdx, senza --json): set -e resta attivo come da terminale
+  set +e
+  errori="$(mktemp)"; chmod 600 "$errori"
+  MCDX_JSON_ACT="$passi" bash "$0" "$cmd" "$@" > "$uscita" < /dev/null 2> >(tee "$errori" >&2)
+  rc=$?
+  sleep 0.2   # tee finisce di scrivere
+  set -e
+  MCDX_VER="$MCDX_VERSION" RC="$rc" python3 - "$passi" "$uscita" "$errori" "$cmd" "$@" <<'PY'
+import json, os, re, sys
+passi, uscita, errori, argv = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
+steps, warnings, error = [], [], None
+for l in open(passi, encoding="utf-8", errors="replace"):
+    k, _, t = l.rstrip("\n").partition("\t")
+    if k == "step": steps.append(t)
+    elif k == "warn": warnings.append(t)
+    elif k == "error": error = t
+out = re.sub(r"\x1b\[[0-9;]*m", "", open(uscita, encoding="utf-8", errors="replace").read())
+if len(out) > 65536: out = "…" + out[-65536:]
+rc = int(os.environ["RC"])
+if rc and not error:   # errore non passato da die (es. comando di sistema fallito): l'ultima riga di stderr
+    righe = [re.sub(r"\x1b\[[0-9;]*m", "", x).strip() for x in open(errori, encoding="utf-8", errors="replace")]
+    righe = [x for x in righe if x]
+    error = righe[-1] if righe else "errore (codice %d)" % rc
+print(json.dumps({"format": 1, "mcdx": os.environ["MCDX_VER"], "command": argv, "ok": rc == 0, "exit_code": rc,
+                  "steps": steps, "warnings": warnings, "error": error if rc else None, "output": out}, ensure_ascii=False))
+PY
+  rm -f "$passi" "$uscita" "$errori"
+  exit "$rc"
+fi
+mcdx_dispatch "$cmd" "$@"

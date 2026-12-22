@@ -67,6 +67,19 @@ Repository addresses never include credentials. Times are in the server's time z
 `mcdx email status --json` → the server SMTP (`configured`, `via`, `host`, `port`, `from`; never the key) and `senders` added with
 `mcdx email sender add`. `mcdx monitor status --json` → `hub` and `agent` (`state`, `url` / `hub`, or `null` if not installed) and `version`.
 
+## Commands that change something
+
+Every other command also accepts `--json`: it runs as usual and ends with one report on standard output:
+
+```json
+{"format":1,"mcdx":"0.1.0","command":["ssl","example.com"],"ok":false,"exit_code":1,
+ "steps":["Certificate for example.com"],"warnings":[],"error":"The DNS of example.com does not point to this server","output":""}
+```
+
+`steps` are the progress lines (they are also printed on standard error while the command runs, so a panel can show them live),
+`warnings` the warnings, `error` the reason it stopped (`null` when `ok` is `true`), `output` what the command printed (last 64 KB).
+Commands that ask for confirmation read nothing in this mode: pass `--yes` where the command offers it.
+
 ## Errors
 
 The command exits with a non-zero status and prints `{"format":1,"error":"…"}` on standard output.

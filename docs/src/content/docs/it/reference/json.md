@@ -67,6 +67,19 @@ Gli indirizzi dei repository non contengono mai credenziali. Gli orari sono nel 
 `mcdx email status --json` → l'SMTP del server (`configured`, `via`, `host`, `port`, `from`; mai la chiave) e i `senders` aggiunti con
 `mcdx email sender add`. `mcdx monitor status --json` → `hub` e `agent` (`state`, `url` / `hub`, o `null` se non installati) e `version`.
 
+## Comandi che modificano
+
+Anche tutti gli altri comandi accettano `--json`: vengono eseguiti come sempre e finiscono con un resoconto sull'output standard:
+
+```json
+{"format":1,"mcdx":"0.1.0","command":["ssl","esempio.it"],"ok":false,"exit_code":1,
+ "steps":["Certificato per esempio.it"],"warnings":[],"error":"Il DNS di esempio.it non punta a questo server","output":""}
+```
+
+`steps` sono le righe di avanzamento (escono anche sull'errore standard mentre il comando lavora, così un pannello le mostra subito),
+`warnings` gli avvisi, `error` il motivo per cui si è fermato (`null` se `ok` è `true`), `output` quello che il comando ha scritto (ultimi 64 KB).
+In questa modalità i comandi non leggono conferme: usa `--yes` dove il comando lo prevede.
+
 ## Errori
 
 Il comando esce con uno stato diverso da zero e scrive `{"format":1,"error":"…"}` sull'output standard.
