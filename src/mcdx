@@ -448,6 +448,14 @@ EOF
   systemctl restart "php${v}-fpm"
 }
 
+# Nei lavori del pannello (MCDX_JSON_ACT) l'avanzamento si legge nel browser e resta nel registro: niente password.
+pannello() { [[ -n "${MCDX_JSON_ACT:-}" ]]; }
+segreto() { if pannello; then echo "(non mostrata nel pannello)"; else echo "$1"; fi; }
+elenco_password() {  # righe "email password" → stderr; nel pannello solo le email
+  if pannello; then awk '{print "    " $1 "  (password non mostrata: usa «Password dimenticata»)"}' <<<"$1" >&2
+  else sed 's/^/    /' <<<"$1" >&2; fi
+}
+
 validate_domain() {
   [[ "$1" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$ ]] \
     || die "Dominio non valido: '$1' (usa minuscole, senza http:// né www.)"
@@ -2386,7 +2394,7 @@ cmd_wp_password() {
 
   Pannello:   ${scheme}://${D}/wp-admin/
   Utente:     ${user}
-  Password:   ${pass}
+  Password:   $(segreto "$pass")
 
   Le sessioni aperte con la vecchia password sono state chiuse.
 EOF
@@ -2474,10 +2482,10 @@ cmd_wordpress() {
 
   Pannello:   ${scheme}://${D}/wp-admin/
   Utente:     ${admin_user}
-  Password:   ${pass}
+  Password:   $(segreto "$pass")
   Email:      ${admin_email}
 
-  Salva la password ora: non viene conservata sul server.
+  $(if pannello; then echo "Si entra con Authelia (login unico) o con «Password dimenticata» di WordPress."; else echo "Salva la password ora: non viene conservata sul server."; fi)
 EOF
   [[ "$scheme" == http ]] && echo "  Senza HTTPS: quando il DNS è pronto, mcdx ssl ${D} (porta anche WordPress su https)." >&2
   cf_auto waf,cache
@@ -7205,7 +7213,7 @@ EOF
       done <<<"$nuovi"
     else
       echo "  Password iniziali (consegnale a ciascuno; potranno cambiarle con \"Password dimenticata\"):" >&2
-      sed 's/^/    /' <<<"$nuovi" >&2
+      elenco_password "$nuovi"
     fi
   fi
   grep -q "filesystem:" "$AUTHELIA_CONF" && warn "Email di Authelia non configurate: i codici di verifica finiscono in ${AUTHELIA_NOTES} (mcdx access ${D} codes). Per inviarle: mcdx access email brevo --login L --key K --from \"Accesso <noreply@dominio>\""
@@ -7594,7 +7602,7 @@ cmd_access_user() {  # mcdx access user <email> [list] | add <siti> | remove <si
       else warn "Email di benvenuto a ${e} non inviata: mcdx access email welcome ${e} ${cambiati[0]}"; fi
     else
       echo "  Password iniziale (consegnala; potrà cambiarla con \"Password dimenticata\"):" >&2
-      sed 's/^/    /' <<<"$nuovi" >&2
+      elenco_password "$nuovi"
     fi
   fi
   [[ "$op" == add ]] && echo "  Dopo il login vede i suoi siti in https://<cms>/_mcdx/siti (una lista per dominio principale)." >&2
@@ -7679,7 +7687,7 @@ if os.path.exists(usersf):
 PYEOF
       authelia_render >/dev/null
       log "${e}: password provvisoria per ${D}"
-      echo "  Password: ${pw}   (da cambiare al primo accesso con «Password dimenticata»)" >&2 ;;
+      echo "  Password: $(segreto "$pw")   (da cambiare al primo accesso con «Password dimenticata»)" >&2 ;;
     log|registro)   # mcdx access <cms> log: ultimi accessi e errori di Authelia (password errata, utente bloccato…)
       journalctl -u authelia -n "${3:-40}" --no-pager -o cat 2>/dev/null \
         | sed -E 's/^time="[^"]*" //; s/level=//' | grep -vE '^\s*$' | tail -n "${3:-40}" ;;
@@ -7868,7 +7876,7 @@ cmd_auth() {
       write_vhost "$STATUS"; reload_web
       log "${D} protetto da password (e fuori dai motori di ricerca)"
       echo "  utente:   ${user}"
-      echo "  password: ${pass}"
+      echo "  password: $(segreto "$pass")"
       ;;
     off)
       rm -f "$AUTH_FILE"
