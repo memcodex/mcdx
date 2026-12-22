@@ -14,7 +14,7 @@ mcdx list cms --json
 mcdx info esempio.it --json
 ```
 
-Disponibile per `list`, `info`, `snap list`, `backup list` e `backup status`; altri comandi seguiranno. Con gli altri comandi `--json` si ferma con un errore.
+Disponibile per `list`, `info`, `snap list`, `backup list|status`, `wp-check`, `access|sleep|mail-stop <dominio> status`, `email status` e `monitor status`. Con gli altri comandi `--json` si ferma con un errore.
 
 ## Formato
 
@@ -53,6 +53,19 @@ Password e chiavi non compaiono mai (la password del database si legge con `mcdx
 `mcdx backup status --json` → `{"format":1,"mcdx":"…","destinations":[{"name","repository","default"}],"next_run":"…","runs":[…]}`:
 le ultime 10 esecuzioni con `started`, `finished` (`null` se è in corso o si è interrotta), `scope`, `destinations` ed `errors`.
 Gli indirizzi dei repository non contengono mai credenziali. Gli orari sono nel fuso del server.
+
+## Dettagli del sito, aggiornamenti e servizi
+
+`mcdx info <dominio> --json` contiene anche `access_detail` (`via`: `authelia`, `cloudflare`, `password` o `none`; `scope`: `site` o `admin`;
+`second_factor`; `users`), `sleep_detail` (`enabled`, `after_min`, `asleep`, `since`, `last_activity`) e, per WordPress, `email`
+(`server_smtp`, `sender`, `stopped`, `redirect_to`). Gli stessi oggetti escono da `mcdx access <dominio> status --json`,
+`mcdx sleep <dominio> status --json` (o `mcdx sleep --json` per tutti i CMS con la pausa) e `mcdx mail-stop <dominio> status --json`.
+
+`mcdx wp-check <dominio>|--all --json` → `{"format":1,"mcdx":"…","sites":[…]}`, ognuno con `wordpress`, `core_update` (`null` se aggiornato),
+`plugins` e `themes` da aggiornare (`name`, `title`, `version`, `update_version`), `translations` (quante), `auto_updates` e `locked`.
+
+`mcdx email status --json` → l'SMTP del server (`configured`, `via`, `host`, `port`, `from`; mai la chiave) e i `senders` aggiunti con
+`mcdx email sender add`. `mcdx monitor status --json` → `hub` e `agent` (`state`, `url` / `hub`, o `null` se non installati) e `version`.
 
 ## Errori
 

@@ -14,7 +14,7 @@ mcdx list cms --json
 mcdx info example.com --json
 ```
 
-Available for `list`, `info`, `snap list`, `backup list` and `backup status`; more commands will follow. On any other command `--json` stops with an error.
+Available for `list`, `info`, `snap list`, `backup list|status`, `wp-check`, `access|sleep|mail-stop <domain> status`, `email status` and `monitor status`. On any other command `--json` stops with an error.
 
 ## Format
 
@@ -53,6 +53,19 @@ Passwords and keys are never part of the output (use `mcdx info` without `--json
 `mcdx backup status --json` → `{"format":1,"mcdx":"…","destinations":[{"name","repository","default"}],"next_run":"…","runs":[…]}`:
 the last 10 runs with `started`, `finished` (`null` while running or if interrupted), `scope`, `destinations` and `errors`.
 Repository addresses never include credentials. Times are in the server's time zone.
+
+## Site details, updates and services
+
+`mcdx info <domain> --json` also has `access_detail` (`via`: `authelia`, `cloudflare`, `password` or `none`; `scope`: `site` or `admin`;
+`second_factor`; `users`), `sleep_detail` (`enabled`, `after_min`, `asleep`, `since`, `last_activity`) and, for WordPress, `email`
+(`server_smtp`, `sender`, `stopped`, `redirect_to`). The same objects come from `mcdx access <domain> status --json`,
+`mcdx sleep <domain> status --json` (or `mcdx sleep --json` for every CMS with the pause) and `mcdx mail-stop <domain> status --json`.
+
+`mcdx wp-check <domain>|--all --json` → `{"format":1,"mcdx":"…","sites":[…]}`, each with `wordpress`, `core_update` (`null` if up to date),
+`plugins` and `themes` to update (`name`, `title`, `version`, `update_version`), `translations` (count), `auto_updates` and `locked`.
+
+`mcdx email status --json` → the server SMTP (`configured`, `via`, `host`, `port`, `from`; never the key) and `senders` added with
+`mcdx email sender add`. `mcdx monitor status --json` → `hub` and `agent` (`state`, `url` / `hub`, or `null` if not installed) and `version`.
 
 ## Errors
 
