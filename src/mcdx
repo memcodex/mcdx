@@ -1769,13 +1769,26 @@ sleep_json() {  # sul sito caricato: pausa automatica del CMS
     "$(json_or_null "$since")" "$(json_or_null "$ultimo")"
 }
 
+php_json() {  # versione, memory_limit effettivo e versioni installate sul server (per il pannello)
+  local ml v inst=() d
+  ml="$(php_ini_get memory_limit)"; [[ -n "$ml" ]] || ml="${PHP_MEMORY_LIMIT:-}"
+  shopt -s nullglob
+  for d in /etc/php/*/fpm; do v="$(basename "$(dirname "$d")")"; [[ "$v" =~ ^[5-8]\.[0-9]$ ]] && inst+=("$v"); done
+  shopt -u nullglob
+  printf '{"version":%s,"memory_limit":%s,"memory_limit_custom":%s,"installed":%s}' \
+    "$(json_str "${PHP_VER:-}")" "$(json_or_null "$ml")" "$(json_bool "$([[ -n "$(php_ini_get memory_limit)" ]] && echo 1)")" \
+    "$(IFS=,; json_list "${inst[*]}")"
+}
+
 cmd_info() {
   [[ $# -ge 1 ]] || usage 1
   load_site "$1"
   if [[ "$MCDX_JSON" == 1 ]]; then
     local det=""
     det+=",\"access_detail\":$(access_json),\"sleep_detail\":$(sleep_json)"
-    [[ "${TYPE:-php}" != static ]] && det+=",\"email\":$(email_site_json)"
+    if [[ "${TYPE:-php}" != static && "${TYPE:-php}" != app ]]; then
+      det+=",\"email\":$(email_site_json),\"php_detail\":$(php_json)"
+    fi
     printf '{"format":1,"mcdx":%s,"site":%s%s}\n' "$(json_str "$MCDX_VERSION")" "$(site_json | sed 's/}$//')" "${det}}"
     return 0
   fi
@@ -8642,6 +8655,10 @@ cmd_php() {
   local new="$2" old="$PHP_VER" oldpool="$POOL"
   validate_php "$new"
   [[ "$new" == "$old" ]] && die "${D} usa già PHP ${old}."
+  if [[ "${3:-}" == --snap ]]; then   # istantanea prima del cambio: se un plugin non regge, si torna indietro
+    ( cmd_snap "$D" "prima di PHP ${new} (era ${old})" ) || die "Istantanea non riuscita: versione PHP non cambiata."
+    load_site "$D"
+  elif [[ -n "${3:-}" ]]; then die "Uso: mcdx php <dominio> <versione> [--snap]"; fi
   ensure_php "$new"
 
   # il socket ha lo stesso nome: prima spengo il pool vecchio, poi accendo il nuovo

@@ -57,7 +57,7 @@ Repository addresses never include credentials. Times are in the server's time z
 ## Site details, updates and services
 
 `mcdx info <domain> --json` also has `access_detail` (`via`: `authelia`, `cloudflare`, `password` or `none`; `scope`: `site` or `admin`;
-`second_factor`; `users`), `sleep_detail` (`enabled`, `after_min`, `asleep`, `since`, `last_activity`) and, for WordPress, `email`
+`second_factor`; `users`), `sleep_detail` (`enabled`, `after_min`, `asleep`, `since`, `last_activity`) and, for WordPress, `php_detail` (`version`, `memory_limit`, `memory_limit_custom`, `installed`: PHP versions on the server) and `email`
 (`server_smtp`, `sender`, `stopped`, `redirect_to`). The same objects come from `mcdx access <domain> status --json`,
 `mcdx sleep <domain> status --json` (or `mcdx sleep --json` for every CMS with the pause) and `mcdx mail-stop <domain> status --json`.
 

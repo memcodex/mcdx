@@ -57,7 +57,7 @@ Gli indirizzi dei repository non contengono mai credenziali. Gli orari sono nel 
 ## Dettagli del sito, aggiornamenti e servizi
 
 `mcdx info <dominio> --json` contiene anche `access_detail` (`via`: `authelia`, `cloudflare`, `password` o `none`; `scope`: `site` o `admin`;
-`second_factor`; `users`), `sleep_detail` (`enabled`, `after_min`, `asleep`, `since`, `last_activity`) e, per WordPress, `email`
+`second_factor`; `users`), `sleep_detail` (`enabled`, `after_min`, `asleep`, `since`, `last_activity`) e, per WordPress, `php_detail` (`version`, `memory_limit`, `memory_limit_custom`, `installed`: versioni PHP sul server) ed `email`
 (`server_smtp`, `sender`, `stopped`, `redirect_to`). Gli stessi oggetti escono da `mcdx access <dominio> status --json`,
 `mcdx sleep <dominio> status --json` (o `mcdx sleep --json` per tutti i CMS con la pausa) e `mcdx mail-stop <dominio> status --json`.
 
