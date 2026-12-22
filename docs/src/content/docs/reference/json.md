@@ -14,7 +14,7 @@ mcdx list cms --json
 mcdx info example.com --json
 ```
 
-Available for `list` and `info`; more commands will follow. On any other command `--json` stops with an error.
+Available for `list`, `info`, `snap list`, `backup list` and `backup status`; more commands will follow. On any other command `--json` stops with an error.
 
 ## Format
 
@@ -41,6 +41,18 @@ Passwords and keys are never part of the output (use `mcdx info` without `--json
 | `sleep_after_min`, `asleep` | automatic pause of the CMS, in minutes (0 = off), and whether it is sleeping now |
 | `locked` | WordPress files are write-locked |
 | `created` | creation date |
+
+## Snapshots and backups
+
+`mcdx snap list <domain> --json` → `{"format":1,"mcdx":"…","domain":"…","local":[…],"remote":{"destination":"…","snapshots":[…]}}`:
+`local` are the snapshots on the server (`id`, `time`, `bytes` = space each one adds, `note`), `remote` those in the bucket (`id`, `time`, `note`).
+
+`mcdx backup list [<domain>] --json` → `{"format":1,"mcdx":"…","destination":"…","backups":[…]}`, each with `id`, `time`,
+`kind` (`backup` or `snapshot`), `sites` and `note`. `--dest <name>` picks another destination.
+
+`mcdx backup status --json` → `{"format":1,"mcdx":"…","destinations":[{"name","repository","default"}],"next_run":"…","runs":[…]}`:
+the last 10 runs with `started`, `finished` (`null` while running or if interrupted), `scope`, `destinations` and `errors`.
+Repository addresses never include credentials. Times are in the server's time zone.
 
 ## Errors
 

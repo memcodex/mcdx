@@ -21,7 +21,7 @@
 #    mcdx www     <dominio> on|off                  aggiunge o toglie www.<dominio>
 #    mcdx self-update [--file F | --url URL]         aggiorna mcdx (dal computer: mcdx server update)
 #    mcdx list [sviluppo|cms|online] elenco siti e stato (solo quelli con l'etichetta indicata)
-#    --json                          con list e info: output JSON per il pannello e gli script (reference/json)
+#    --json                          con list, info, snap list, backup list|status: output JSON per il pannello e gli script (reference/json)
 #    mcdx tag <dominio> sviluppo|cms|online|auto   etichetta del sito (auto: la ricava mcdx)
 #    mcdx version                    versione di MCDX Server installata
 #    mcdx data                       dove stanno i dati: fuso orario, regola DATI=ue, servizi esterni usati dai siti
@@ -3127,6 +3127,40 @@ for x in sorted(json.load(sys.stdin), key=lambda x: x["time"]):
   echo "$out"
 }
 
+snap_list_json() {  # istantanee del sito caricato: locali (con spazio occupato) e nel bucket
+  local dirs tsv remote='[]' dest=""
+  mapfile -t dirs < <(snap_list_dirs)
+  tsv="$(mktemp)"
+  if [[ ${#dirs[@]} -gt 0 ]]; then
+    local size path
+    # du in ordine: per ogni istantanea conta solo i file nuovi rispetto alle precedenti (collegamenti fisici)
+    while IFS=$'\t' read -r size path; do
+      printf '%s\t%s\t%s\n' "$(basename "$path")" "$size" "$(head -1 "${path}/nota" 2>/dev/null)"
+    done < <(du -sb "${dirs[@]}" 2>/dev/null) > "$tsv"
+  fi
+  if ( bk_select ) >/dev/null 2>&1; then
+    dest="$( ( bk_select >/dev/null 2>&1; printf '%s' "${BK_CUR:-}" ) )"
+    remote="$( ( bk_select >/dev/null 2>&1; restic snapshots --tag "snap,site:${D}" --json 2>/dev/null ) || echo '[]')"
+  fi
+  printf '%s' "$remote" | SITE="$D" DEST="$dest" VER="$MCDX_VERSION" python3 -c '
+import json, os, sys
+loc = []
+for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
+    p = line.rstrip("\n").split("\t")
+    if len(p) < 2: continue
+    i = p[0]
+    t = "%s-%s-%s %s:%s:%s" % (i[0:4], i[4:6], i[6:8], i[9:11], i[11:13], i[13:15]) if len(i) >= 15 else None
+    loc.append({"id": i, "time": t, "bytes": int(p[1]) if p[1].isdigit() else None, "note": p[2] if len(p) > 2 else ""})
+try: rem = json.load(sys.stdin) or []
+except Exception: rem = []
+rem = [{"id": x["short_id"], "time": x["time"][:19].replace("T", " "),
+        "note": next((t[5:] for t in x.get("tags", []) if t.startswith("nota:")), "")} for x in sorted(rem, key=lambda x: x["time"])]
+print(json.dumps({"format": 1, "mcdx": os.environ["VER"], "domain": os.environ["SITE"], "local": loc,
+                  "remote": {"destination": os.environ["DEST"] or None, "snapshots": rem}}, ensure_ascii=False))
+' "$tsv"
+  rm -f "$tsv"
+}
+
 cmd_snap_list() {
   local dirs; mapfile -t dirs < <(snap_list_dirs)
   if [[ ${#dirs[@]} -eq 0 ]]; then
@@ -3200,10 +3234,11 @@ cmd_snap_restore() {
 
 cmd_snap() {
   [[ $# -ge 1 ]] || die "Uso: mcdx snap <dominio> [nota] | snap list|restore|delete <dominio> ..."
+  [[ "$MCDX_JSON" == 1 && "$1" != list ]] && die "--json: per le istantanee solo «mcdx snap list <dominio>»."
   case "$1" in
     list)
       [[ $# -ge 2 ]] || die "Uso: mcdx snap list <dominio>"
-      load_site "$2"; cmd_snap_list ;;
+      load_site "$2"; if [[ "$MCDX_JSON" == 1 ]]; then snap_list_json; else cmd_snap_list; fi ;;
     restore)
       [[ $# -ge 3 ]] || die "Uso: mcdx snap restore <dominio> <id|last> [--files|--db] [--yes]"
       load_site "$2"; shift 2; cmd_snap_restore "$@" ;;
@@ -9968,6 +10003,23 @@ cmd_backup_run() {
 }
 
 cmd_backup_list() {
+  if [[ "$MCDX_JSON" == 1 ]]; then
+    bk_select >/dev/null
+    local filtro=(); [[ -n "${1:-}" ]] && filtro=(--tag "site:${1}")
+    restic snapshots "${filtro[@]}" --json 2>/dev/null | DEST="${BK_CUR:-}" VER="$MCDX_VERSION" python3 -c '
+import json, os, sys
+try: s = json.load(sys.stdin) or []
+except Exception: s = []
+out = []
+for x in sorted(s, key=lambda x: x["time"]):
+    tags = x.get("tags") or []
+    out.append({"id": x["short_id"], "time": x["time"][:19].replace("T", " "),
+                "kind": "snapshot" if "snap" in tags else "backup",
+                "sites": [t[5:] for t in tags if t.startswith("site:")],
+                "note": next((t[5:] for t in tags if t.startswith("nota:")), "")})
+print(json.dumps({"format": 1, "mcdx": os.environ["VER"], "destination": os.environ["DEST"] or None, "backups": out}, ensure_ascii=False))'
+    return 0
+  fi
   bk_select
   echo "Destinazione: ${BK_CUR}" >&2
   if [[ -n "${1:-}" ]]; then restic snapshots --tag "site:${1}"; else restic snapshots --compact; fi
@@ -10024,6 +10076,36 @@ print(sorted(s, key=lambda x: x["time"])[-1]["short_id"] if s else "")')"
 }
 
 cmd_backup_status() {
+  if [[ "$MCDX_JSON" == 1 ]]; then
+    bk_migrate
+    local n dests=() next=""
+    for n in $(bk_dests); do
+      dests+=("$(printf '{"name":%s,"repository":%s,"default":%s}' "$(json_str "$n")" \
+        "$(json_str "$(bash -c "source '${BK_DIR}/${n}.env'; printf %s \"\$RESTIC_REPOSITORY\"" | sed -E 's#://[^/@]*@#://#')")" \
+        "$(json_bool "$([[ "$n" == "$(bk_default_dest 2>/dev/null)" ]] && echo 1)")")")
+    done
+    next="$(systemctl show mcdx-backup.timer -p NextElapseUSecRealtime --value 2>/dev/null || true)"
+    [[ "$next" == n/a ]] && next=""
+    [[ -n "$next" ]] && next="$(date -d "$next" '+%F %T' 2>/dev/null || echo "$next")"
+    local runs='[]'
+    if [[ -f "$BK_LOG" ]]; then
+      runs="$(grep '^===' "$BK_LOG" | tail -40 | python3 -c '
+import json, re, sys
+runs, cur = [], None
+for l in sys.stdin:
+    m = re.match(r"=== (\S+ \S+) backup (\S+) → (.*)", l.rstrip())
+    if m:
+        cur = {"started": m.group(1), "scope": m.group(2), "destinations": m.group(3).split(), "finished": None, "errors": None}
+        runs.append(cur); continue
+    m = re.match(r"=== (\S+ \S+) fine, errori: (\d+)", l.rstrip())
+    if m and cur:
+        cur["finished"], cur["errors"] = m.group(1), int(m.group(2)); cur = None
+print(json.dumps(runs[-10:], ensure_ascii=False))')"
+    fi
+    local IFS=,
+    printf '{"format":1,"mcdx":%s,"destinations":[%s],"next_run":%s,"runs":%s}\n' "$(json_str "$MCDX_VERSION")" "${dests[*]}" "$(json_or_null "$next")" "$runs"
+    return 0
+  fi
   cmd_backup_dests
   echo
   systemctl list-timers mcdx-backup.timer --no-pager 2>/dev/null || true
@@ -10039,6 +10121,7 @@ cmd_backup() {
   done
   set -- "${args[@]}"
   local sub="${1:-}"; shift || true
+  [[ "$MCDX_JSON" == 1 && " list status " != *" ${sub} "* ]] && die "--json: per i backup solo «mcdx backup list» e «mcdx backup status»."
   case "$sub" in
     setup)   cmd_backup_setup "$@" ;;
     dests)   cmd_backup_dests ;;
@@ -13940,7 +14023,7 @@ args=(); for a in "$@"; do if [[ "$a" == --json ]]; then MCDX_JSON=1; else args+
 set -- "${args[@]}"
 [[ $# -ge 1 ]] || usage 1
 cmd="$1"; shift
-if [[ "$MCDX_JSON" == 1 && " list info " != *" $cmd "* ]]; then die "--json non è ancora disponibile per «${cmd}» (per ora: list, info)."; fi
+if [[ "$MCDX_JSON" == 1 && " list info snap backup " != *" $cmd "* ]]; then die "--json non è ancora disponibile per «${cmd}» (per ora: list, info, snap list, backup list, backup status)."; fi
 case "$cmd" in
   create)  cmd_create  "$@" ;;
   ssl)     cmd_ssl     "$@" ;;
