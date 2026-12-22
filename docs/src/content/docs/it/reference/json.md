@@ -79,6 +79,8 @@ Gli indirizzi dei repository non contengono mai credenziali. Gli orari sono nel 
 `mcdx sites online <dominio> --json` → `online` (dove è adesso), `detail`, `url`, `host`, `pending` (destinazione applicata alla prima
 pubblicazione), `published` e `available` (destinazioni con l'account già configurato sul server), `eu_only`.
 
+`mcdx sites shop <dominio> check --json` → `wordpress`, `woocommerce`, `products`, `dynamic_plugins`, `ajax_actions`, `payment_gateways`.
+
 `mcdx status --json` → `host`, `os`, `kernel`, `uptime_days`, `load`, `cpus`, `memory` (`total`, `available`, `swap_total`, `swap_free`, in byte),
 `disks` (`mount`, `total`, `used`, `free`, `percent`), `services` (`unit`, `state`, `enabled`), `updates` (`packages`, `security`,
 `reboot_required`) e `certificates_expiring` (entro 21 giorni: `domain`, `expires`, `days`).

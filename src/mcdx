@@ -6557,6 +6557,36 @@ shop_ajax_scan() {  # sul CMS caricato: azioni AJAX pubbliche (nopriv) usate dag
   done | grep -vE '^(heartbeat|woocommerce_|wc_|redux_)' | paste -sd, - || true
 }
 
+shop_check() {  # $1 WordPress (classico, o sito statico con il suo CMS): si può passare al negozio ibrido?
+  load_site "$1"
+  [[ "$TYPE" == static && -n "${CMS:-}" ]] && load_site "$CMS"
+  [[ -f "${PUBLIC}/wp-config.php" ]] || die "${D}: non è un WordPress."
+  ensure_wpcli
+  local woo=0 prodotti=0 dinamici="" p ajax gw
+  wp_site plugin is-active woocommerce >/dev/null 2>&1 && woo=1
+  [[ $woo == 1 ]] && prodotti="$(wp_site post list --post_type=product --post_status=publish --format=count 2>/dev/null || echo 0)"
+  # plugin che in una copia statica non funzionano (form, account, abbonamenti, prenotazioni, liste dei desideri…)
+  for p in contact-form-7 wpforms-lite wpforms gravityforms ninja-forms formidable fluentform elementor-pro easy-digital-downloads \
+           bbpress buddypress memberpress mailpoet woocommerce-subscriptions woocommerce-bookings woocommerce-memberships \
+           yith-woocommerce-wishlist ti-woocommerce-wishlist yith-woocommerce-request-a-quote woocommerce-product-addons \
+           yith-woocommerce-compare woocommerce-multilingual wpml-string-translation; do
+    wp_site plugin is-active "$p" >/dev/null 2>&1 && dinamici+="${p},"
+  done
+  ajax="$(shop_ajax_scan 2>/dev/null || true)"
+  gw="$( [[ $woo == 1 ]] && wp_site eval 'foreach (WC()->payment_gateways()->get_available_payment_gateways() as $id => $g) echo $id, ",";' 2>/dev/null || true)"
+  if [[ "$MCDX_JSON" == 1 ]]; then
+    printf '{"format":1,"mcdx":%s,"wordpress":%s,"woocommerce":%s,"products":%s,"dynamic_plugins":%s,"ajax_actions":%s,"payment_gateways":%s}\n' \
+      "$(json_str "$MCDX_VERSION")" "$(json_str "$D")" "$(json_bool "$woo")" "$(json_int "${prodotti:-0}")" \
+      "$(json_list "${dinamici%,}")" "$(json_list "$ajax")" "$(json_list "${gw%,}")"
+    return 0
+  fi
+  dinamici="${dinamici%,}"; gw="${gw%,}"
+  echo "${D}: WooCommerce $([[ $woo == 1 ]] && echo "attivo, ${prodotti} prodotti" || echo "non attivo")"
+  echo "  plugin che nel catalogo statico non funzionano: ${dinamici:-nessuno}"
+  echo "  azioni AJAX pubbliche del tema e dei plugin: ${ajax:-nessuna} (da consentire solo se servono: --ajax)"
+  echo "  pagamenti attivi: ${gw:-nessuno} (con ritorno dal gestore su wc-api: restano dinamici)"
+}
+
 shop_dirty() {  # sul CMS caricato: chiede una nuova pubblicazione (fatta dal timer)
   echo "$(date +%s)" > "$(static_qdir "$D")/static-dirty" 2>/dev/null || true
 }
@@ -6583,6 +6613,7 @@ cmd_static_shop() {
     esac
     shift
   done
+  if [[ "$sub" == check ]]; then shop_check "$site"; return 0; fi
   load_site "$site"
   [[ "$TYPE" == static && -n "$CMS" && -z "${STATIC_SRC:-}" ]] || die "${D}: il negozio ibrido richiede un sito statico generato da WordPress (mcdx sites create/convert)."
   [[ "${CDN:-server}" != scaleway || "$sub" != ibrido ]] || die "${D}: è servito da Scaleway Edge; il negozio ibrido ha bisogno del server (mcdx sites cdn ${D} server)."
@@ -14829,7 +14860,7 @@ json_legge() {
     access|mail-stop) [[ "${3:-status}" == status ]] ;;
     sleep) [[ $# -eq 1 || "${3:-status}" == status ]] ;;
     email|mail|monitor) [[ "${2:-status}" == status ]] ;;
-    sites|sg) [[ "${2:-}" == online && $# -eq 3 ]] ;;
+    sites|sg) [[ ( "${2:-}" == online && $# -eq 3 ) || ( "${2:-}" == shop && "${4:-}" == check ) ]] ;;
     forms) [[ $# -ge 2 && "${2:-}" != setup && ( "${3:-status}" == status || "${3:-}" == messages ) ]] ;;
     *) return 1 ;;
   esac
