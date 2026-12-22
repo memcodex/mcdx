@@ -118,6 +118,7 @@ Sostituisci `<dominio>` con il tuo sito. Tutte le opzioni: `mcdx help` e `mcdx s
 | `mcdx access <dominio> users <elenco>` | cambia chi può entrare |
 | `mcdx access user <email> add <siti>` · `remove <siti>\|--all` · `list` | una persona (es. un'agenzia) su più siti |
 | `mcdx access <dominio> off` · `status` | toglie la protezione / stato |
+| `mcdx app <host> on --port N --users a,b` · `users` · `off` · `status` | un'applicazione locale (es. un pannello) su un indirizzo suo, dietro Authelia; riceve la persona in `Remote-Email` |
 | `mcdx access <dominio> on --users …` | Cloudflare Access invece di Authelia |
 | `mcdx auth <dominio> on\|off` | password semplice e noindex (staging) |
 | `mcdx sleep <dominio> on [--after 60]` · `off` · `status` | pausa automatica del CMS quando nessuno lo usa |

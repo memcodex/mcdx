@@ -174,6 +174,8 @@
 #                                    porta il progetto in produzione: la prima volta crea il sito (e il pannello
 #                                    con --users), poi aggiorna grafica e pagine e conserva i contenuti del cliente
 #    mcdx sites key <dominio> add "<chiave pubblica>" | list | remove <n>   chi può pubblicare (git push / rsync)
+#    mcdx app <host> on --port N --users email,… | users email,… | off | status
+#                                    applicazione locale (es. il pannello) su https://<host>, dietro Authelia
 #    mcdx sites editor <dominio> on --users email,… [--via authelia|cloudflare] [--host cms.dominio] [--after 60] | off | status
 #                                    pannello Keystatic sul server dietro Authelia (sul server) o Cloudflare Access,
 #                                    pubblicazione automatica
@@ -747,6 +749,25 @@ EOF
     location = /suspended.html { root ${SUSPENDED_DIR}; internal; }
     location / { return 503; }
 EOF
+  elif [[ "${TYPE:-php}" == app ]]; then
+    cat <<EOF
+
+    # Applicazione locale dietro Authelia (mcdx app): riceve chi è entrato in Remote-Email, mai dal browser
+    client_max_body_size 64m;
+    location / {
+        proxy_pass http://127.0.0.1:${EDITOR_PORT};
+        proxy_http_version 1.1;
+        proxy_set_header Host \$host;
+        proxy_set_header Remote-Email \$mcdx_email;
+        proxy_set_header Remote-User \$mcdx_email;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-For \$remote_addr;
+        proxy_set_header Upgrade \$http_upgrade;
+        proxy_set_header Connection \$mcdx_connection;
+        proxy_read_timeout 300s;
+        proxy_buffering off;
+    }
+EOF
   elif [[ "${TYPE:-php}" == editor ]]; then
     cat <<EOF
 
@@ -1275,7 +1296,7 @@ write_vhost() {  # $1 = active | suspended (un CMS in pausa resta "sleep" finch�
   [[ "$mode" == active && "${ASLEEP:-0}" == 1 ]] && guarded && mode="sleep"
   [[ "$mode" == suspended ]] && ensure_suspended_page
   if [[ "${SLEEP_AFTER:-0}" -gt 0 ]] && guarded; then ensure_sleep_page; ensure_wake_logformat; fi
-  if [[ "${TYPE:-php}" == editor ]]; then ensure_sleep_page; ensure_editor_map; fi
+  if [[ "${TYPE:-php}" == editor || "${TYPE:-php}" == app ]]; then ensure_sleep_page; ensure_editor_map; fi
   if [[ "$SERVER" == nginx ]]; then write_nginx_vhost "$mode"; else write_apache_vhost "$mode"; fi
 }
 
@@ -3559,12 +3580,12 @@ PY
 # ricrea i siti con le stesse credenziali e li ripristina dall'ultimo backup.
 recover_site() {  # D e metadati già caricati; $1 = cartella con la configurazione di sistema ripristinata
   local sys="$1" tmp
-  [[ "$TYPE" == static || "$TYPE" == editor ]] || ensure_php "$PHP_VER"
+  [[ "$TYPE" == static || "$TYPE" == editor || "$TYPE" == app ]] || ensure_php "$PHP_VER"
   set_paths
   log "${D}: struttura (utente, pool PHP ${PHP_VER}, database)"
   id "$SITE_USER" &>/dev/null || useradd --system --home-dir "$ROOT" --no-create-home --shell /usr/sbin/nologin "$SITE_USER"
   mkdir -p "$PUBLIC" "${ROOT}/tmp"
-  [[ "$TYPE" == static || "$TYPE" == editor ]] || write_pool
+  [[ "$TYPE" == static || "$TYPE" == editor || "$TYPE" == app ]] || write_pool
   if [[ -n "$DB_NAME" ]]; then
     mysql <<SQL
 CREATE DATABASE IF NOT EXISTS \`${DB_NAME}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
@@ -6934,7 +6955,7 @@ authelia_render() {  # configurazione e utenti da tutti i siti con AUTHELIA=1; r
   for f in "$SITES_DIR"/*.conf; do
     [[ -e "$f" ]] || continue
     lines+="$( ( load_site "$(basename "$f" .conf)" >/dev/null 2>&1 || exit 0
-                 [[ "${AUTHELIA:-0}" == 1 ]] && printf '%s\t%s\t%s\n' "$D" "$AUTHELIA_USERS" "$([[ "$TYPE" == editor ]] && echo /keystatic || echo /wp-admin/)" ) || true )"$'\n'
+                 [[ "${AUTHELIA:-0}" == 1 ]] && printf '%s\t%s\t%s\n' "$D" "$AUTHELIA_USERS" "$(case "$TYPE" in editor) echo /keystatic ;; app) echo / ;; *) echo /wp-admin/ ;; esac)" ) || true )"$'\n'
   done
   local tem_key="" tem_project="" from="${AUTHELIA_FROM:-}" smtp_host=smtp.tem.scaleway.com smtp_port="$TEM_SMTP_PORT"
   if [[ -f "$AUTHELIA_MAIL" ]]; then   # mcdx access email brevo|tem
@@ -13097,6 +13118,62 @@ EOF
 # ---- pannello Keystatic sul server (cms.<dominio>), dietro Access e con la pausa automatica
 editor_unit() { echo "mcdx-editor-${1}.service"; }
 
+cmd_app() {  # mcdx app <host> on --port N --users email,… | users email,… | off | status
+  local host="${1:-}" op="${2:-status}"
+  [[ $# -gt 2 ]] && shift 2 || shift $#
+  [[ -n "$host" ]] || die "Uso: mcdx app <host> on --port N --users email,… | users email,… | off | status"
+  host="${host,,}"; validate_domain "$host"
+  case "$op" in
+    on)
+      local port="" users=""
+      while [[ $# -gt 0 ]]; do
+        case "$1" in
+          --port) port="${2:-}"; shift ;;
+          --users) users="${2:-}"; shift ;;
+          *) die "Opzione sconosciuta: $1" ;;
+        esac
+        shift
+      done
+      [[ "$port" =~ ^[0-9]{4,5}$ ]] && (( port >= 1024 && port <= 65535 )) || die "Uso: mcdx app ${host} on --port 8791 --users tu@email.it"
+      [[ -n "$users" ]] || die "Indica chi può entrare: --users email1,email2"
+      if [[ -f "${SITES_DIR}/${host}.conf" ]]; then
+        ( load_site "$host"; [[ "$TYPE" == app ]] ) || die "${host} è già un sito: scegli un altro nome."
+        load_site "$host"
+      else
+        D="$host"; site_defaults
+        SITE_USER=www-data; DB_NAME=""; DB_USER=""; DB_PASS=""; WWW=0; STATUS=active; PHP_VER="${PHP_DEFAULT:-8.3}"
+        CREATED="$(date '+%Y-%m-%d %H:%M')"; TYPE=app; TAG=online
+        set_paths
+      fi
+      users="$(zt_check_users "$users")" || exit 1
+      EDITOR_PORT="$port"
+      install -d -m 2750 -o www-data -g www-data "$ROOT" "${PUBLIC}" "${ROOT}/tmp"
+      save_site
+      ensure_editor_map; ensure_sleep_page
+      write_vhost active; enable_vhost; reload_web
+      if ! has_cert; then
+        ( cmd_ssl "$host" ) || die "Certificato per ${host} non ottenuto: il nome deve puntare al server (record A/AAAA, senza proxy), poi rilancia."
+        load_site "$host"
+      fi
+      authelia_on "$users"
+      load_site "$host"; write_vhost active; reload_web
+      log "https://${host} → 127.0.0.1:${port}, dietro Authelia (ammessi: ${users//,/, })"
+      echo "  L'applicazione deve ascoltare solo su 127.0.0.1:${port} e leggere chi è entrato dall'intestazione Remote-Email." >&2 ;;
+    users)
+      load_site "$host"; [[ "$TYPE" == app ]] || die "${host} non è un'applicazione (mcdx app)."
+      [[ -n "${1:-}" ]] || die "Uso: mcdx app ${host} users email1,email2"
+      cmd_access "$host" users "$1" ;;
+    off)
+      load_site "$host"; [[ "$TYPE" == app ]] || die "${host} non è un'applicazione (mcdx app)."
+      cmd_delete "$host" --yes --no-archive ;;
+    status)
+      load_site "$host"; [[ "$TYPE" == app ]] || die "${host} non è un'applicazione (mcdx app)."
+      echo "${host} → 127.0.0.1:${EDITOR_PORT} · Authelia: ${AUTHELIA_USERS//,/, }"
+      if ss -ltn 2>/dev/null | grep -q "127.0.0.1:${EDITOR_PORT} "; then echo "  in ascolto"; else echo "  non risponde (l'applicazione è avviata?)"; fi ;;
+    *) die "Uso: mcdx app <host> on --port N --users email,… | users email,… | off | status" ;;
+  esac
+}
+
 editor_port() {  # porta locale libera e stabile per il pannello
   local p=4321 used
   used="$(grep -h '^EDITOR_PORT=' "$SITES_DIR"/*.conf 2>/dev/null | cut -d= -f2)"
@@ -14157,6 +14234,7 @@ case "$cmd" in
   monitor) cmd_monitor "$@" ;;
   mail-stop) cmd_mail_stop "$@" ;;
   sleep) cmd_sleep "$@" ;;
+  app)   cmd_app "$@" ;;
   stats) cmd_stats "$@" ;;
   php)     cmd_php     "$@" ;;
   clone)   cmd_clone   "$@" ;;

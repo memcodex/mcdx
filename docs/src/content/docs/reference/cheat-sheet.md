@@ -118,6 +118,7 @@ Replace `<domain>` with your site. Every option: `mcdx help` and `mcdx sites` on
 | `mcdx access <domain> users <list>` | change who can enter |
 | `mcdx access user <email> add <sites>` · `remove <sites>\|--all` · `list` | one person (e.g. an agency) on many sites |
 | `mcdx access <domain> off` · `status` | remove protection / status |
+| `mcdx app <host> on --port N --users a,b` · `users` · `off` · `status` | a local application (e.g. a control panel) on its own address, behind Authelia; it receives the person in `Remote-Email` |
 | `mcdx access <domain> on --users …` | Cloudflare Access instead of Authelia |
 | `mcdx auth <domain> on\|off` | simple password and noindex (staging) |
 | `mcdx sleep <domain> on [--after 60]` · `off` · `status` | automatic sleep of unused CMSs |
