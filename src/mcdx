@@ -574,6 +574,22 @@ dns_attendi() {  # nomi…: attende (fino a 2 minuti) che i DNS pubblici li riso
   warn "DNS non ancora visibile:${manca} (provo lo stesso)"
 }
 
+certbot_ottieni() {  # nomi…: certificato con più tentativi. Un nome appena creato (DNS, proxy di Cloudflare) a volte
+  # non è ancora raggiungibile da tutti i punti da cui verifica Let's Encrypt: si riprova dopo 30, 60 e 90 secondi.
+  local args=() n i attesa
+  for n in "$@"; do args+=(-d "$n"); done
+  for i in 1 2 3 4; do
+    certbot certonly --webroot -w "$PUBLIC" "${args[@]}" --non-interactive --agree-tos -m "$EMAIL" \
+      --deploy-hook "systemctl reload ${SVC}" && return 0
+    [[ $i == 4 ]] && break
+    case "$(le_motivo)" in *"troppi certificati"*) return 1 ;; esac   # limite di Let's Encrypt: riprovare non serve
+    attesa=$((i * 30))
+    echo "  certificato non ancora ottenuto ($(le_motivo)); nuovo tentativo tra ${attesa} secondi (${i}/3)" >&2
+    sleep "$attesa"
+  done
+  return 1
+}
+
 ssl_listen() {  # ascolto HTTPS: nginx 1.25.1+ vuole «http2 on;» (listen … http2 è deprecato)
   local v; v="$(nginx -v 2>&1 | sed -n 's|.*nginx/\([0-9.]*\).*|\1|p')"
   if [[ -n "$v" && "$(printf '%s\n1.25.1\n' "$v" | sort -V | head -1)" == 1.25.1 ]]; then
@@ -1475,13 +1491,10 @@ SQL
       warn "Nessuna email per Let's Encrypt: HTTPS saltato. Usa --email o imposta EMAIL in ${CONF_DIR}/mcdx.conf"
     else
       log "Certificato Let's Encrypt"
-      local args=() n
-      for n in $(server_names); do args+=(-d "$n"); done
       # shellcheck disable=SC2046   # un argomento per nome
       dns_attendi $(server_names)
-      if certbot certonly --webroot -w "$PUBLIC" "${args[@]}" \
-           --non-interactive --agree-tos -m "$EMAIL" \
-           --deploy-hook "systemctl reload ${SVC}"; then
+      # shellcheck disable=SC2046
+      if certbot_ottieni $(server_names); then
         write_vhost active
         reload_web
       else
@@ -1508,13 +1521,11 @@ cmd_ssl() {
   load_site "$1"; shift
   [[ "${1:-}" == --email ]] && EMAIL="${2:-}"
   [[ -n "$EMAIL" ]] || die "Serve un'email: mcdx ssl ${D} --email tua@email.it"
-  local args=() n
-  for n in $(server_names); do args+=(-d "$n"); done
   # shellcheck disable=SC2046
   dns_attendi $(server_names)
   write_vhost "$STATUS"; reload_web   # configurazione aggiornata prima della verifica (percorso della verifica aperto)
-  certbot certonly --webroot -w "$PUBLIC" "${args[@]}" \
-    --non-interactive --agree-tos -m "$EMAIL" --deploy-hook "systemctl reload ${SVC}" || die "Certificato non ottenuto. $(le_motivo)"
+  # shellcheck disable=SC2046
+  certbot_ottieni $(server_names) || die "Certificato non ottenuto. $(le_motivo)"
   write_vhost "$STATUS"
   reload_web
   log "HTTPS attivo per ${D}"
