@@ -17,6 +17,7 @@ mcdx access cms.example.com off
 ```
 
 Authelia needs outgoing email: see [Email and forms](/server/email-forms/).
+Sessions live in a small Redis of their own (socket only, no port): adding a site or a person restarts Authelia without signing anyone out.
 People with several sites get a **Your sites** page after signing in.
 
 ### Look of the login page

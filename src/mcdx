@@ -7106,9 +7106,71 @@ EOF
 }
 
 authelia_secrets() {
-  [[ -f "$AUTHELIA_SECRETS" ]] && return 0
-  ( umask 077
-    printf 'JWT=%s\nSESSION=%s\nSTORAGE=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > "$AUTHELIA_SECRETS" )
+  if [[ ! -f "$AUTHELIA_SECRETS" ]]; then
+    ( umask 077
+      printf 'JWT=%s\nSESSION=%s\nSTORAGE=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > "$AUTHELIA_SECRETS" )
+  fi
+  grep -q '^REDIS=' "$AUTHELIA_SECRETS" || ( umask 077; printf 'REDIS=%s\n' "$(openssl rand -hex 32)" >> "$AUTHELIA_SECRETS" )
+}
+
+# Sessioni di Authelia in un Redis tutto suo: solo socket (nessuna porta), utente authelia, password.
+# Senza, ogni riavvio di Authelia (nuovo sito protetto, nuove persone) chiudeva le sessioni di tutti.
+AUTHELIA_REDIS_SOCK=/run/authelia-redis/redis.sock
+authelia_redis() {
+  [[ -f /etc/systemd/system/mcdx-authelia-redis.service ]] && systemctl is-active --quiet mcdx-authelia-redis && return 0
+  if ! command -v redis-server >/dev/null 2>&1; then
+    local prima=0; systemctl list-unit-files redis-server.service >/dev/null 2>&1 && prima=1
+    apt-get install -y -qq redis-server >/dev/null 2>&1 || { warn "Redis non installato: le sessioni di Authelia restano in memoria."; return 1; }
+    # l'istanza predefinita (porta 6379) non serve a mcdx: si ferma, se l'ha portata questa installazione
+    [[ $prima == 1 ]] || systemctl disable --now redis-server >/dev/null 2>&1 || true
+  fi
+  authelia_secrets
+  local pw; pw="$(sed -n 's/^REDIS=//p' "$AUTHELIA_SECRETS")"
+  mkdir -p /var/lib/authelia/redis
+  ( umask 077; cat > /etc/authelia/redis.conf <<EOF
+# Gestito da mcdx: sessioni di Authelia
+port 0
+unixsocket ${AUTHELIA_REDIS_SOCK}
+unixsocketperm 600
+dir /var/lib/authelia/redis
+save 300 1
+appendonly no
+requirepass ${pw}
+maxmemory 64mb
+maxmemory-policy volatile-lru
+EOF
+  )
+  chown -R authelia:authelia /etc/authelia/redis.conf /var/lib/authelia/redis
+  cat > /etc/systemd/system/mcdx-authelia-redis.service <<'EOF'
+[Unit]
+Description=Redis per le sessioni di Authelia (mcdx)
+Before=authelia.service
+
+[Service]
+User=authelia
+Group=authelia
+RuntimeDirectory=authelia-redis
+RuntimeDirectoryMode=0700
+ExecStart=/usr/bin/redis-server /etc/authelia/redis.conf --daemonize no
+Type=simple
+Restart=always
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  mkdir -p /etc/systemd/system/authelia.service.d
+  printf '[Unit]\nWants=mcdx-authelia-redis.service\nAfter=mcdx-authelia-redis.service\n' > /etc/systemd/system/authelia.service.d/mcdx-redis.conf
+  systemctl daemon-reload
+  systemctl enable --now mcdx-authelia-redis >/dev/null 2>&1 || true
+  sleep 1
+  if systemctl is-active --quiet mcdx-authelia-redis && [[ -S "$AUTHELIA_REDIS_SOCK" ]]; then
+    log "Sessioni di Authelia in Redis: i riavvii non chiudono più le sessioni"
+  else
+    warn "Redis per Authelia non partito (journalctl -u mcdx-authelia-redis): le sessioni restano in memoria."; return 1
+  fi
 }
 
 authelia_hash() {  # $1 password → hash argon2id
@@ -7117,6 +7179,8 @@ authelia_hash() {  # $1 password → hash argon2id
 
 authelia_render() {  # configurazione e utenti da tutti i siti con AUTHELIA=1; riavvia Authelia
   authelia_secrets
+  local redis=""
+  if command -v authelia >/dev/null 2>&1 && authelia_redis; then redis="$AUTHELIA_REDIS_SOCK"; fi
   local lines="" f
   for f in "$SITES_DIR"/*.conf; do
     [[ -e "$f" ]] || continue
@@ -7134,7 +7198,7 @@ authelia_render() {  # configurazione e utenti da tutti i siti con AUTHELIA=1; r
     tem_project="$(. "$FORMS_CONF"; echo "${TEM_PROJECT:-}")"
   fi
   mkdir -p /etc/authelia /var/lib/authelia
-  MCDX_AE_THEME="$(brand_theme)" MCDX_AE_ASSETS="$(brand_assets_dir)" python3 - "$lines" "$AUTHELIA_SECRETS" "$AUTHELIA_DB" "$AUTHELIA_CONF" "$AUTHELIA_USERS_FILE" "$AUTHELIA_PORT" \
+  MCDX_AE_REDIS="$redis" MCDX_AE_THEME="$(brand_theme)" MCDX_AE_ASSETS="$(brand_assets_dir)" python3 - "$lines" "$AUTHELIA_SECRETS" "$AUTHELIA_DB" "$AUTHELIA_CONF" "$AUTHELIA_USERS_FILE" "$AUTHELIA_PORT" \
            "$tem_key" "$tem_project" "$from" "$AUTHELIA_NOTES" "$smtp_host" "$smtp_port" "$AUTHELIA_PORTALE" <<'PYEOF'
 import html, json, os, re, shutil, sys
 lines, secf, dbf, conf, usersf, port, tkey, tproj, frm, notes, shost, sport, portale = sys.argv[1:14]
@@ -7194,7 +7258,10 @@ if sites:
     out.append("  rules:")
     for d in sorted(sites):
         out += ["    - domain: %s" % q(d), "      policy: 'two_factor'", "      subject:", "        - %s" % q("group:" + d)]
-out += ["session:", "  secret: %s" % q(sec["SESSION"]), "  inactivity: '2h'", "  expiration: '12h'", "  cookies:"]
+out += ["session:", "  secret: %s" % q(sec["SESSION"]), "  inactivity: '2h'", "  expiration: '12h'"]
+if os.environ.get("MCDX_AE_REDIS") and sec.get("REDIS"):   # sessioni che sopravvivono ai riavvii di Authelia
+    out += ["  redis:", "    host: %s" % q(os.environ["MCDX_AE_REDIS"]), "    password: %s" % q(sec["REDIS"])]
+out += ["  cookies:"]
 per_dom = {}
 for d in sites:
     per_dom.setdefault(parent(d), []).append(d)
@@ -8069,6 +8136,10 @@ cmd_self_update() {  # mcdx self-update [--file F | --url URL]: sostituisce ques
 
 cmd_plugins_refresh() {  # dopo un aggiornamento: plugin di mcdx nei CMS e configurazione dei negozi ibridi
   local f n=0
+  if [[ -f "$AUTHELIA_CONF" ]] && command -v authelia >/dev/null 2>&1 && ! grep -q '^  redis:' "$AUTHELIA_CONF"; then
+    # una volta sola: le sessioni passano in Redis (questo riavvio chiude ancora le sessioni aperte)
+    ( authelia_render >/dev/null ) || warn "Sessioni di Authelia non spostate in Redis: mcdx access <cms> users …"
+  fi
   if [[ "$SERVER" == nginx && -f /etc/nginx/sites-available/000-mcdx-default.conf ]] && ! grep -q '\[::\]:443' /etc/nginx/sites-available/000-mcdx-default.conf && [[ -e /proc/net/if_inet6 ]]; then
     ensure_default_vhost
     if nginx -t >/dev/null 2>&1; then systemctl reload nginx; log "Server predefinito anche su IPv6: i nomi sconosciuti non ricevono più il primo sito"

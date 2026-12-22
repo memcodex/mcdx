@@ -17,6 +17,7 @@ mcdx access cms.esempio.it off
 ```
 
 Authelia ha bisogno dell'email in uscita: vedi [Email e moduli](/it/server/email-forms/).
+Le sessioni stanno in un piccolo Redis tutto suo (solo socket, nessuna porta): aggiungere un sito o una persona riavvia Authelia senza far uscire nessuno.
 Chi ha più siti, dopo l'accesso trova la pagina **I tuoi siti**.
 
 ### Aspetto della pagina di accesso
