@@ -1728,13 +1728,13 @@ site_json() {  # il sito caricato come oggetto JSON (stesse chiavi in mcdx list 
   local motore="${TYPE:-php}" scade="" online="${CDN:-server}"
   scade="$(cert_scade)"
   [[ "$motore" == static ]] && online="${CDN:-server}" || online=""
-  printf '{"domain":%s,"kind":%s,"kind_set":%s,"engine":%s,"status":%s,"php":%s,"https":%s,"https_expires":%s,"access":%s,"authelia":%s,"database":%s,"cms":%s,"static_copy":%s,"online":%s,"noindex":%s,"sleep_after_min":%s,"asleep":%s,"locked":%s,"created":%s}' \
+  printf '{"domain":%s,"kind":%s,"kind_set":%s,"engine":%s,"status":%s,"php":%s,"https":%s,"https_expires":%s,"access":%s,"authelia":%s,"database":%s,"cms":%s,"static_copy":%s,"online":%s,"noindex":%s,"noindex_dev":%s,"sleep_after_min":%s,"asleep":%s,"locked":%s,"created":%s}' \
     "$(json_str "$D")" "$(json_str "$(site_tag)")" "$(json_bool "$([[ -n "${TAG:-}" ]] && echo 1)")" "$(json_str "$motore")" \
     "$(json_or_null "${STATUS:-}")" "$(if [[ "$motore" == static ]]; then printf null; else json_or_null "${PHP_VER:-}"; fi)" \
     "$(json_bool "$([[ -n "$scade" ]] && echo 1)")" "$(json_or_null "$scade")" \
     "$(json_bool "${ACCESS:-0}")" "$(json_bool "${AUTHELIA:-0}")" \
     "$(json_or_null "${DB_NAME:-}")" "$(json_or_null "${CMS:-}")" "$(json_or_null "${STATIC_SITE:-}")" "$(json_or_null "$online")" \
-    "$(json_bool "${NOINDEX:-0}")" "$(json_int "${SLEEP_AFTER:-0}")" "$(json_bool "${ASLEEP:-0}")" \
+    "$(json_bool "${NOINDEX:-0}")" "$(json_bool "${SVILUPPO:-0}")" "$(json_int "${SLEEP_AFTER:-0}")" "$(json_bool "${ASLEEP:-0}")" \
     "$(json_bool "$([[ -f "${LOCK_DIR}/${D}" ]] && echo 1)")" "$(json_or_null "${CREATED:-}")"
 }
 
