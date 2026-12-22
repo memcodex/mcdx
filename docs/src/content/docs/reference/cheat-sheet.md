@@ -99,7 +99,7 @@ Replace `<domain>` with your site. Every option: `mcdx help` and `mcdx sites` on
 | `mcdx sites search <domain> on\|off` | search in the static site |
 | `mcdx sites noindex <domain> on\|off` | out of search engines |
 | `mcdx sites stats <domain> on\|off` | clicks on phone, WhatsApp, email |
-| `mcdx sites shop <domain> ibrido` | hybrid WooCommerce shop |
+| `mcdx sites shop <domain> ibrido [--install]` | hybrid WooCommerce shop (`--install`: new shop, WooCommerce installed in euro/Italy) |
 
 ## Redirects, Cloudflare and DNS
 

@@ -99,7 +99,7 @@ Sostituisci `<dominio>` con il tuo sito. Tutte le opzioni: `mcdx help` e `mcdx s
 | `mcdx sites search <dominio> on\|off` | ricerca nel sito statico |
 | `mcdx sites noindex <dominio> on\|off` | fuori dai motori di ricerca |
 | `mcdx sites stats <dominio> on\|off` | clic su telefono, WhatsApp, email |
-| `mcdx sites shop <dominio> ibrido` | negozio WooCommerce ibrido |
+| `mcdx sites shop <dominio> ibrido [--install]` | negozio WooCommerce ibrido (`--install`: negozio nuovo, WooCommerce installato in euro/Italia) |
 
 ## Redirect, Cloudflare e DNS
 

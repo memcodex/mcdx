@@ -6572,9 +6572,10 @@ shop_cf() {  # sul sito statico caricato: challenge, limite e cache su Cloudflar
 
 cmd_static_shop() {
   [[ $# -ge 1 ]] || die "Uso: mcdx sites shop <dominio> ibrido [--pages carrello,cassa,account] [--ajax azione1,azione2|none] | off | status"
-  local site="${1,,}" sub="${2:-status}" pages="" ajax="-"; shift; [[ $# -gt 0 ]] && shift
+  local site="${1,,}" sub="${2:-status}" pages="" ajax="-" installa=0; shift; [[ $# -gt 0 ]] && shift
   while [[ $# -gt 0 ]]; do
     case "$1" in
+      --install|--installa) installa=1 ;;   # negozio nuovo: installa WooCommerce nel CMS (in italiano, euro, Italia)
       --pagine|--pages) pages="${2:-}"; shift ;;
       --ajax) ajax="${2:-}"; shift
               [[ "$ajax" == none || "$ajax" =~ ^[A-Za-z0-9_]+(,[A-Za-z0-9_]+)*$ ]] || die "--ajax: nomi di azioni separati da virgole (es. bwp_filter_products_callback), oppure none" ;;
@@ -6592,8 +6593,23 @@ cmd_static_shop() {
   case "$sub" in
     ibrido|hybrid|on)
       load_site "$cms"
-      [[ -d "${PUBLIC}/wp-content/plugins/woocommerce" ]] || die "${cms}: WooCommerce non è installato."
       ensure_wpcli
+      if [[ $installa == 1 ]] && ! wp_site plugin is-active woocommerce >/dev/null 2>&1; then
+        is_locked && die "${cms}: file di WordPress bloccati: mcdx wp-lock ${cms} off, poi ripeti."
+        log "Installazione di WooCommerce su ${cms}"
+        wp_site plugin install woocommerce --activate --quiet || die "WooCommerce non installato."
+        local loc; loc="$(wp_site option get WPLANG 2>/dev/null || true)"
+        [[ -n "$loc" ]] && { wp_site language plugin install woocommerce "$loc" --quiet || true; }
+        wp_site option update woocommerce_currency EUR --quiet || true
+        wp_site option update woocommerce_default_country "IT" --quiet || true
+        wp_site option update woocommerce_price_decimal_sep "," --quiet || true
+        wp_site option update woocommerce_price_thousand_sep "." --quiet || true
+        wp_site option update woocommerce_currency_pos right_space --quiet || true
+        wp_site option update woocommerce_onboarding_profile '{"skipped":true}' --format=json --quiet || true
+        wp_site eval 'if (class_exists("WC_Install")) { WC_Install::create_pages(); }' || warn "Pagine di WooCommerce non create: WooCommerce → Stato → Strumenti → Crea pagine"
+        log "WooCommerce attivo (euro, Italia): i metodi di pagamento si configurano in WooCommerce → Impostazioni → Pagamenti"
+      fi
+      [[ -d "${PUBLIC}/wp-content/plugins/woocommerce" ]] || die "${cms}: WooCommerce non è installato (per un negozio nuovo: mcdx sites shop ${site} ibrido --install)."
       wp_site plugin is-active woocommerce 2>/dev/null || die "${cms}: WooCommerce non è attivo."
       [[ -n "$pages" ]] && shop_rename "$pages"
       paths="$(shop_cms_paths | tr '
@@ -6636,7 +6652,7 @@ cmd_static_shop() {
       [[ -z "$cur" || "$cur" == "$SHOP_PATHS" ]] || warn "Le pagine di WooCommerce sono cambiate (${cur}): mcdx sites shop ${D} ibrido"
       [[ -f "/var/www/${cms}/public/wp-content/mu-plugins/mcdx-shop.php" ]] && echo "  plugin mcdx-shop: presente" || warn "plugin mcdx-shop mancante: mcdx sites shop ${D} ibrido"
       if cf_unified_load 2>/dev/null; then cf_engine check waf,cache || true; fi ;;
-    *) die "Uso: mcdx sites shop <dominio> ibrido [--pages carrello,cassa,account] | off | status" ;;
+    *) die "Uso: mcdx sites shop <dominio> ibrido [--install] [--pages carrello,cassa,account] | off | status" ;;
   esac
 }
 
