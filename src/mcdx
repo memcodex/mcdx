@@ -1351,23 +1351,22 @@ enable_vhost() {
 
 ensure_default_vhost() {  # nomi sconosciuti e accessi all'indirizzo IP: nessuna risposta (mai il primo sito in ordine alfabetico)
   if [[ "$SERVER" == nginx ]]; then
-    [[ -f /etc/nginx/sites-available/000-mcdx-default.conf ]] && return 0
-    cat > /etc/nginx/sites-available/000-mcdx-default.conf <<'EOF2'
-# Gestito da mcdx: richieste per nomi che non sono siti di questo server, o all'indirizzo IP
-server {
-    listen 80 default_server;
-    server_name _;
-    access_log off;
-    return 444;
-}
-server {
-    listen 443 ssl default_server;
-    server_name _;
-    access_log off;
-    ssl_reject_handshake on;
-}
-EOF2
-    ln -sf /etc/nginx/sites-available/000-mcdx-default.conf /etc/nginx/sites-enabled/000-mcdx-default.conf
+    local f=/etc/nginx/sites-available/000-mcdx-default.conf v6=0
+    [[ -e /proc/net/if_inet6 ]] && v6=1
+    # anche su IPv6: senza, un nome nuovo (es. Cloudflare che arriva in IPv6 prima del certificato) riceveva il primo sito in ordine alfabetico
+    [[ -f "$f" ]] && { [[ $v6 == 0 ]] || grep -q '\[::\]:443' "$f"; } && return 0
+    {
+      echo "# Gestito da mcdx: richieste per nomi che non sono siti di questo server, o all'indirizzo IP"
+      echo "server {"
+      echo "    listen 80 default_server;"
+      [[ $v6 == 1 ]] && echo "    listen [::]:80 default_server;"
+      printf '    server_name _;\n    access_log off;\n    return 444;\n}\nserver {\n'
+      echo "    listen 443 ssl default_server;"
+      [[ $v6 == 1 ]] && echo "    listen [::]:443 ssl default_server;"
+      printf '    server_name _;\n    access_log off;\n    ssl_reject_handshake on;\n}\n'
+    } > "$f"
+    ln -sf "$f" /etc/nginx/sites-enabled/000-mcdx-default.conf
+    if [[ -e /etc/nginx/sites-enabled/default ]] && grep -q default_server /etc/nginx/sites-enabled/default; then rm -f /etc/nginx/sites-enabled/default; fi   # due default_server sulla stessa porta: nginx non parte
   else
     [[ -f /etc/apache2/sites-available/000-mcdx-default.conf ]] && return 0
     [[ -f /etc/ssl/certs/ssl-cert-snakeoil.pem ]] || { apt-get install -y -qq ssl-cert >/dev/null 2>&1 && make-ssl-cert generate-default-snakeoil >/dev/null 2>&1; } || true
@@ -8061,6 +8060,11 @@ cmd_self_update() {  # mcdx self-update [--file F | --url URL]: sostituisce ques
 
 cmd_plugins_refresh() {  # dopo un aggiornamento: plugin di mcdx nei CMS e configurazione dei negozi ibridi
   local f n=0
+  if [[ "$SERVER" == nginx && -f /etc/nginx/sites-available/000-mcdx-default.conf ]] && ! grep -q '\[::\]:443' /etc/nginx/sites-available/000-mcdx-default.conf && [[ -e /proc/net/if_inet6 ]]; then
+    ensure_default_vhost
+    if nginx -t >/dev/null 2>&1; then systemctl reload nginx; log "Server predefinito anche su IPv6: i nomi sconosciuti non ricevono più il primo sito"
+    else warn "Configurazione di nginx non valida dopo il server predefinito IPv6: nginx -t"; fi
+  fi
   shopt -s nullglob
   for f in "$SITES_DIR"/*.conf; do
     ( load_site "$(basename "$f" .conf)"
