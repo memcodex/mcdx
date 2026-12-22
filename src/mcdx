@@ -5416,11 +5416,23 @@ cmd_sg_build() {  # mcdx sites build <dominio> "<comando>" [--out dist]: come si
   log "${D}: compilazione «${BUILD_CMD}», uscita ${BUILD_OUT}/ (vale per mcdx push e per git)"
 }
 
-cmd_sg_tema() {  # mcdx sites theme <dominio>|<nome> <cartella>: installa nel WordPress del sito un tema generato con --wordpress
-  [[ $# -ge 2 ]] || die "Uso: mcdx sites theme <dominio>|<nome> <cartella generata da mcdx sites template --wordpress>"
+cmd_sg_tema() {  # mcdx sites theme <dominio>|<nome> <cartella>|--mcdx-mood: installa nel WordPress del sito un tema generato con --wordpress
+  [[ $# -ge 2 ]] || die "Uso: mcdx sites theme <dominio>|<nome> <cartella generata da mcdx sites template --wordpress> | --mcdx-mood"
   load_site "$(sg_risolvi "$1")"
   local wpdir; wpdir="$(sg_wordpress_di)"
   [[ -n "$wpdir" ]] || die "${D}: nessun WordPress (né il sito né il suo CMS)."
+  if [[ "$2" == --mcdx-mood ]]; then   # dallo starter incluso in mcdx: niente da caricare dal computer (pannello, creazione dei siti)
+    local dir tmp; dir="$(sg_tools_dir)"
+    [[ -f "$dir/css/template/index.html" ]] || die "MCDX Mood non trovato: usa il file mcdx compilato con build.sh."
+    sg_python
+    tmp="$(mktemp -d)"
+    log "Tema MCDX Mood dallo starter"
+    python3 "$dir/mcdx_wptema.py" "$dir/css/template" "$tmp/tema" >/dev/null || { rm -rf "$tmp"; die "Tema MCDX Mood non generato."; }
+    wptema_installa "$tmp/tema" "$wpdir"
+    rm -rf "$tmp"
+    log "${D}: MCDX Mood installato in ${wpdir}, con pagine, menu e articoli d'esempio"
+    return 0
+  fi
   [[ -d "$2" ]] || die "Cartella non trovata: $2"
   wptema_installa "$2" "$wpdir"
   log "${D}: tema installato in ${wpdir}"
