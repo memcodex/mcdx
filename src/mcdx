@@ -7019,7 +7019,8 @@ out += [
        # Authelia risponde «431 Request Header Fields Too Large»
        "  buffers:", "    read: 65536", "    write: 65536",
        "log:", "  level: 'warn'",
-       "identity_validation:", "  reset_password:", "    jwt_secret: %s" % q(sec["JWT"]),
+       # link per la nuova password valido 1 ora (predefinito 5 minuti): alcune caselle ricevono l'email in ritardo
+       "identity_validation:", "  reset_password:", "    jwt_lifespan: '1h'", "    jwt_secret: %s" % q(sec["JWT"]),
        "totp:", "  issuer: 'memcodex'",
        "authentication_backend:", "  password_reset:", "    disable: false",
        "  file:", "    path: %s" % q(usersf), "    watch: true", "    search:", "      email: true",
