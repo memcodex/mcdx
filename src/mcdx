@@ -1976,8 +1976,9 @@ plugins_json() {  # plugin di mcdx presenti nel WordPress del sito (mu-plugins) 
   for f in "${PUBLIC}"/wp-content/mu-plugins/mcdx-*.php; do nomi+=("$(basename "$f" .php)"); done
   shopt -u nullglob
   if snapplug_on && db_restore_allowed 2>/dev/null; then dbr=1; fi
-  printf '{"wordpress":%s,"snapshots":%s,"snapshots_db_restore":%s,"present":%s}' \
-    "$(json_bool "$([[ -f "${PUBLIC}/wp-config.php" ]] && echo 1)")" "$(json_bool "$(snapplug_on && echo 1)")" "$(json_bool "$dbr")" \
+  printf '{"wordpress":%s,"woocommerce":%s,"snapshots":%s,"snapshots_db_restore":%s,"present":%s}' \
+    "$(json_bool "$([[ -f "${PUBLIC}/wp-config.php" ]] && echo 1)")" "$(json_bool "$([[ -d "${PUBLIC}/wp-content/plugins/woocommerce" ]] && echo 1)")" \
+    "$(json_bool "$(snapplug_on && echo 1)")" "$(json_bool "$dbr")" \
     "$(IFS=,; json_list "${nomi[*]}")"
 }
 
