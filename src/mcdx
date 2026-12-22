@@ -636,6 +636,7 @@ EOF
 $(brand_nginx)
     proxy_buffer_size 32k;
     proxy_buffers 8 32k;
+$(portale="$(authelia_portal "$D")"; if [[ -n "$portale" && "$portale" != "$D" ]]; then printf '    # il login di Authelia per il dominio sta su %s (un solo indirizzo per cookie): le pagine vanno là\n    location = /authelia { return 302 https://%s$request_uri; }\n    location = /authelia/ { return 302 https://%s$request_uri; }\n    location ^~ /authelia/reset-password { return 302 https://%s$request_uri; }\n' "$portale" "$portale" "$portale" "$portale"; fi)
     location ^~ /authelia {
         auth_request off;
         allow all;
@@ -6869,6 +6870,16 @@ AUTHELIA_CONF=/etc/authelia/configuration.yml
 AUTHELIA_PORTALE=/var/lib/mcdx/portale   # pagine «I tuoi siti», una per persona e per dominio principale
 
 authelia_parent() { local d="$1"; [[ "$(tr -cd . <<<"$d" | wc -c)" -ge 2 ]] && echo "${d#*.}" || echo "$d"; }
+authelia_portal() {  # $1 = dominio: il CMS che ospita il login di Authelia per il suo dominio (stesso criterio di authelia_render)
+  local par f d
+  par="$(authelia_parent "$1")"
+  for f in "$SITES_DIR"/*.conf; do
+    [[ -e "$f" ]] || continue
+    grep -q '^AUTHELIA=1' "$f" || continue
+    d="$(basename "$f" .conf)"
+    [[ "$(authelia_parent "$d")" == "$par" ]] && echo "$d"
+  done | LC_ALL=C sort | head -1
+}
 
 ensure_timesync() {  # orologio del server sincronizzato (secondo fattore, certificati, log): systemd-timesyncd
   [[ "$(timedatectl show -p NTPSynchronized --value 2>/dev/null)" == yes ]] && return 0
@@ -7098,6 +7109,14 @@ PYEOF
   else
     systemctl disable --now authelia >/dev/null 2>&1 || true
   fi
+  # il CMS che ospita il login di ogni dominio può cambiare: vhost aggiornati per tutti i siti protetti
+  local g cambiati=0
+  for g in "$SITES_DIR"/*.conf; do
+    [[ -e "$g" ]] && grep -q '^AUTHELIA=1' "$g" || continue
+    ( load_site "$(basename "$g" .conf)" && write_vhost "$STATUS" ) >/dev/null 2>&1 && cambiati=1
+  done
+  [[ "$cambiati" == 1 ]] && { reload_web >/dev/null 2>&1 || true; }
+  return 0
 }
 
 authelia_add_users() {  # $1 = email separate da virgola; stampa "email password" per i nuovi utenti
@@ -7147,7 +7166,7 @@ authelia_on() {  # sul sito caricato; $1 = email ammesse (separate da virgola)
   log "${D} protetto da Authelia"
   cat >&2 <<EOF
 
-  Indirizzo:   https://${D}/$([[ "${AUTHELIA_SCOPE:-}" == admin ]] && echo "wp-admin/  (solo l'amministrazione; il sito pubblico resta aperto)")  (login su https://${D}/authelia)
+  Indirizzo:   https://${D}/$([[ "${AUTHELIA_SCOPE:-}" == admin ]] && echo "wp-admin/  (solo l'amministrazione; il sito pubblico resta aperto)")  (login su https://$(authelia_portal "$D")/authelia)
   Ammessi:     ${1//,/, }
   Accesso:     email e password, poi secondo fattore (app di autenticazione o passkey) al primo ingresso$([[ -f "${PUBLIC}/wp-config.php" ]] && printf '\n%s' "               WordPress: entra da solo chi ha la stessa email (login unico), gli altri con il login di WordPress")
 EOF
@@ -7206,13 +7225,16 @@ except Exception as e:
 }
 
 authelia_benvenuto() {  # $1 email, $2 sito
+  local dove=/wp-admin/
+  grep -q '^TYPE=app' "${SITES_DIR}/${2}.conf" 2>/dev/null && dove=/
+  grep -q '^TYPE=editor' "${SITES_DIR}/${2}.conf" 2>/dev/null && dove=/keystatic
   authelia_mail "$1" "Accesso a ${2}" <<TESTO
 Ciao,
 
 sei stato abilitato ad accedere a https://${2}/
 
 Per entrare la prima volta:
-1. apri https://${2}/wp-admin/ : si apre la pagina di accesso
+1. apri https://${2}${dove} : si apre la pagina di accesso
 2. scegli «Password dimenticata?» e indica questa email (${1})
 3. imposta la tua password dal link che ricevi
 4. al primo ingresso registra il secondo fattore: un'app di autenticazione o una passkey
