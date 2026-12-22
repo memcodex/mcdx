@@ -5474,8 +5474,9 @@ cmd_static() {
     editor) cmd_static_editor "$@" ;;
     dev)     cmd_static_dev "$@" ;;
     promote) cmd_static_promote "$@" ;;
+    domain|dominio) cmd_static_domain "$@" ;;
     export)  cmd_static_export "$@" ;;
-    *) die "Uso: mcdx sites create|convert|revert|publish|rollback|auto|status|export|key|editor|search|shop|cdn|audit|dev|promote ..." ;;
+    *) die "Uso: mcdx sites create|convert|revert|publish|rollback|auto|status|export|key|editor|search|shop|cdn|audit|dev|promote|domain ..." ;;
   esac
 }
 
@@ -13401,6 +13402,61 @@ cmd_static_dev() {  # mcdx sites dev setup --domain D [--brand M] | <nome> [--fo
   fi
   log "${dom}: sito di sviluppo${prod:+ per ${prod}}, fuori dai motori di ricerca"
   echo "  Quando il cliente approva:  mcdx sites promote ${dom} ${prod:-<dominio-del-cliente>}" >&2
+}
+
+# mcdx sites domain <anteprima> <produzione> [--no-redirect] [--yes]
+# La copia statica di un WordPress passa dall'indirizzo di anteprima al dominio del cliente, con lo stesso CMS:
+# nuovo sito statico sul dominio di produzione (indicizzabile, tipo «online»), poi l'anteprima diventa un redirect
+# verso la produzione (o viene solo eliminata, con --no-redirect). Il CMS, i suoi accessi e i contenuti non cambiano.
+cmd_static_domain() {
+  [[ $# -ge 2 ]] || die "Uso: mcdx sites domain <anteprima> <dominio-di-produzione> [--no-redirect] [--yes]"
+  local prev prod="${2,,}" redir=1 yes=0 cms forms=0 email
+  prev="$(sg_risolvi "$1")"; shift 2
+  while [[ $# -gt 0 ]]; do
+    case "$1" in --no-redirect) redir=0 ;; --yes) yes=1 ;; *) die "Opzione sconosciuta: $1" ;; esac
+    shift
+  done
+  prod="${prod#https://}"; prod="${prod#http://}"; prod="${prod%%/*}"
+  validate_domain "$prod"; [[ "$prod" == www.* ]] && die "Indica il dominio senza www (lo aggiungo io se serve)."
+  [[ "$prod" != "$prev" ]] || die "Anteprima e produzione coincidono."
+  [[ -f "${SITES_DIR}/${prod}.conf" ]] && die "${prod} esiste già su questo server."
+  load_site "$prev"
+  [[ "$TYPE" == static && -z "${STATIC_SRC:-}" && -n "${CMS:-}" ]] || die "${D}: si sposta così la copia statica di un WordPress (per i siti Astro: mcdx sites promote)."
+  cms="$CMS"; [[ "${FORMS:-0}" == 1 ]] && forms=1
+  [[ -f "${SITES_DIR}/${cms}.conf" ]] || die "${D}: il CMS ${cms} non c'è più."
+  if [[ $yes == 0 ]]; then
+    warn "La copia statica di ${cms} passa da ${prev} a ${prod}; ${prev} $([[ $redir == 1 ]] && echo "rimanda a ${prod}" || echo "viene eliminato")."
+    read -rp "Scrivi il dominio di produzione per confermare: " c; c="$(confirm_clean "$c")"
+    [[ "$c" == "$prod" ]] || die "Conferma non valida, nessuna modifica."
+  fi
+  email="${EMAIL:-}"
+
+  # 1. il CMS si stacca dall'anteprima (se la creazione non riesce, si riattacca)
+  ( load_site "$cms"; STATIC_SITE=""; save_site )
+  log "Copia statica su ${prod}"
+  if ! ( cmd_static_create "$prod" --cms "$cms" ${email:+--email "$email"} ); then
+    ( load_site "$cms"; STATIC_SITE="$prev"; save_site; static_plugin_write ) || true
+    [[ -f "${SITES_DIR}/${prod}.conf" ]] && ( cmd_delete "$prod" --yes --no-archive ) >/dev/null 2>&1
+    die "${prod} non creato: ${prev} resta la copia statica di ${cms}."
+  fi
+  load_site "$prod"; TAG=online; NOINDEX=0; save_site
+
+  # 2. moduli: indirizzi e plugin del nuovo dominio
+  if [[ $forms == 1 ]]; then
+    ( load_site "$prev"; forms_load && cmd_forms_off --yes ) >/dev/null 2>&1 || true
+    ( load_site "$prod"; forms_load && cmd_forms_on ) >/dev/null 2>&1 || warn "Moduli da riattivare: mcdx forms ${prod} on"
+  fi
+
+  # 3. l'anteprima: archivio, poi redirect verso la produzione
+  ( load_site "$prev"; CMS=""; save_site )   # non tocca più il CMS quando si elimina
+  ( cmd_delete "$prev" --yes ) >/dev/null || warn "${prev} non eliminato: mcdx delete ${prev}"
+  if [[ $redir == 1 ]]; then
+    ( cmd_redirect domain "$prev" "$prod" ) >/dev/null 2>&1 && log "${prev} rimanda a https://${prod}/" \
+      || warn "Redirect da ${prev} non creato: mcdx redirect domain ${prev} ${prod}"
+  fi
+  load_site "$prod"
+  log "Fatto: ${cms} pubblica su $(static_target_url)"
+  echo "  Il sito è indicizzabile e nell'elenco come «online». Se il DNS di ${prod} non puntava ancora qui: mcdx ssl ${prod}" >&2
 }
 
 cmd_static_promote() {  # mcdx sites promote <sviluppo> <produzione> [--contents] [--users …] [--yes]

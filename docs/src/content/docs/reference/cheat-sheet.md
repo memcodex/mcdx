@@ -45,6 +45,7 @@ Replace `<domain>` with your site. Every option: `mcdx help` and `mcdx sites` on
 | `mcdx create <domain> [--php 8.3] [--no-www]` | empty site |
 | `mcdx wordpress <domain> --admin-email E` | create the site and install WordPress |
 | `mcdx sites create <domain> --admin-email E` | WordPress on `cms.<domain>` + static copy |
+| `mcdx sites domain <preview> <production>` | move the static copy to the client's domain (same CMS); the preview redirects there |
 | `mcdx sites theme <domain> --mcdx-mood` | install MCDX Mood with sample pages, menu and posts, straight from the server |
 | `mcdx clone <source> <new>` | copy of a site (e.g. staging), password protected |
 | `mcdx promote <staging> <site>` | staging code to the site (database excluded) |

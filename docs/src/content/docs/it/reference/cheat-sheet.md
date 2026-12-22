@@ -45,6 +45,7 @@ Sostituisci `<dominio>` con il tuo sito. Tutte le opzioni: `mcdx help` e `mcdx s
 | `mcdx create <dominio> [--php 8.3] [--no-www]` | sito vuoto |
 | `mcdx wordpress <dominio> --admin-email E` | crea il sito e installa WordPress |
 | `mcdx sites create <dominio> --admin-email E` | WordPress su `cms.<dominio>` + copia statica |
+| `mcdx sites domain <anteprima> <produzione>` | porta la copia statica sul dominio del cliente (stesso CMS); l'anteprima rimanda lì |
 | `mcdx sites theme <dominio> --mcdx-mood` | installa MCDX Mood con pagine, menu e articoli d'esempio, direttamente dal server |
 | `mcdx clone <sorgente> <nuovo>` | copia di un sito (es. staging), protetta da password |
 | `mcdx promote <staging> <sito>` | porta sul sito il codice dello staging (database escluso) |
