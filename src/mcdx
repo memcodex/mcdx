@@ -1795,6 +1795,76 @@ SQL
   log "${D} eliminato"
 }
 
+# ----------------------------------------------------------------- stato del server (mcdx status)
+cmd_status() {  # servizi, risorse, aggiornamenti, certificati in scadenza; --json per il pannello
+  local units=() u f certs="" d sc giorni
+  for u in nginx apache2 mariadb mysql "php*-fpm" authelia mcdx-authelia-redis postfix fail2ban mcdx-panel mcdx-panel-runner \
+           mcdx-help beszel beszel-agent mcdx-backup.timer mcdx-delete.timer mcdx-snapq.timer certbot.timer; do
+    while read -r f _; do [[ -n "$f" ]] && units+=("$f"); done < <(systemctl list-unit-files --no-legend "${u}" "${u}.service" 2>/dev/null | awk '{print $1}' | sort -u)
+  done
+  shopt -s nullglob
+  for f in "$SITES_DIR"/*.conf; do
+    d="$(basename "$f" .conf)"
+    sc="$( load_site "$d" >/dev/null 2>&1 && cert_scade )" || sc=""
+    [[ -n "$sc" ]] || continue
+    giorni=$(( ( $(date -d "$sc" +%s) - $(date +%s) ) / 86400 ))
+    (( giorni <= 21 )) && certs+="${d}"$'\t'"${sc}"$'\t'"${giorni}"$'\n'
+  done
+  shopt -u nullglob
+  local upd sec
+  upd="$(apt list --upgradable 2>/dev/null | grep -c '/' || true)"
+  sec="$(apt list --upgradable 2>/dev/null | grep -ci 'security' || true)"
+  python3 - "$MCDX_JSON" "$MCDX_VERSION" "$upd" "$sec" "$certs" "${units[@]}" <<'PYEOF'
+import json, os, shutil, subprocess, sys, time
+js, ver, upd, sec, certs, units = sys.argv[1], sys.argv[2], int(sys.argv[3] or 0), int(sys.argv[4] or 0), sys.argv[5], sys.argv[6:]
+def sh(*a):
+    try: return subprocess.run(a, capture_output=True, text=True, timeout=10).stdout.strip()
+    except Exception: return ""
+os_name = ""
+try:
+    for l in open("/etc/os-release"):
+        if l.startswith("PRETTY_NAME="): os_name = l.split("=", 1)[1].strip().strip('"')
+except OSError: pass
+mem = {}
+for l in open("/proc/meminfo"):
+    k, v = l.split(":"); mem[k] = int(v.split()[0]) * 1024
+up = float(open("/proc/uptime").read().split()[0])
+load = os.getloadavg()
+dischi, visti = [], set()
+for m in ("/", "/var", "/var/www", "/var/lib/mysql", "/home"):
+    if not os.path.exists(m): continue
+    st = os.stat(m)
+    if st.st_dev in visti: continue
+    visti.add(st.st_dev)
+    t = shutil.disk_usage(m); dischi.append({"mount": m, "total": t.total, "used": t.used, "free": t.free, "percent": round(t.used * 100 / t.total)})
+servizi = []
+for u in dict.fromkeys(units):
+    stato = sh("systemctl", "is-active", u) or "unknown"
+    abil = sh("systemctl", "is-enabled", u) or "unknown"
+    if abil in ("masked", "static") and stato != "active" and not u.endswith(".timer"): continue
+    if abil == "disabled" and stato != "active": continue   # installato ma non usato (es. redis-server predefinito)
+    servizi.append({"unit": u.replace(".service", ""), "state": stato, "enabled": abil})
+out = {"format": 1, "mcdx": ver, "host": os.uname().nodename, "os": os_name, "kernel": os.uname().release,
+       "uptime_days": round(up / 86400, 1), "load": [round(x, 2) for x in load], "cpus": os.cpu_count(),
+       "memory": {"total": mem.get("MemTotal"), "available": mem.get("MemAvailable"), "swap_total": mem.get("SwapTotal"), "swap_free": mem.get("SwapFree")},
+       "disks": dischi, "services": servizi,
+       "updates": {"packages": upd, "security": sec, "reboot_required": os.path.exists("/var/run/reboot-required")},
+       "certificates_expiring": [{"domain": a, "expires": b, "days": int(c)} for a, b, c in (l.split("\t") for l in certs.splitlines() if l)]}
+if js == "1":
+    print(json.dumps(out, ensure_ascii=False)); sys.exit(0)
+g = lambda b: "%.1f GB" % (b / 1e9)
+print("%s · %s · mcdx %s" % (out["host"], out["os"], ver))
+print("Acceso da %.1f giorni · carico %s su %d CPU" % (out["uptime_days"], " ".join(map(str, out["load"])), out["cpus"]))
+m = out["memory"]; print("Memoria: %s libera su %s" % (g(m["available"]), g(m["total"])))
+for d in dischi: print("Disco %-15s %3d%% usato, %s liberi" % (d["mount"], d["percent"], g(d["free"])))
+print("Servizi:")
+for x in servizi: print("  %-26s %s" % (x["unit"], x["state"]))
+u = out["updates"]
+print("Aggiornamenti di sistema: %d (di sicurezza: %d)%s" % (u["packages"], u["security"], " · RIAVVIO RICHIESTO" if u["reboot_required"] else ""))
+for c in out["certificates_expiring"]: print("Certificato in scadenza: %s il %s (%d giorni)" % (c["domain"], c["expires"], c["days"]))
+PYEOF
+}
+
 SITE_TAGS="sviluppo cms online"
 site_tag() {  # etichetta del sito caricato: quella data con mcdx tag, altrimenti ricavata
   if [[ -n "${TAG:-}" ]]; then echo "$TAG"
@@ -14535,6 +14605,7 @@ case "$cmd" in
   delete)  cmd_delete  "$@" ;;
   list)    cmd_list "$@" ;;
   tag)     cmd_tag "$@" ;;
+  status)  cmd_status "$@" ;;
   info)    cmd_info    "$@" ;;
   pma)     cmd_pma     "$@" ;;
   cloudflare) cmd_cloudflare "$@" ;;
@@ -14599,7 +14670,7 @@ esac
 # {"ok", "exit_code", "steps", "warnings", "error", "output"}: i passi escono anche su stderr man mano
 json_legge() {
   case "$1" in
-    list|info|wp-check) return 0 ;;
+    list|info|wp-check|status) return 0 ;;
     snap) [[ "${2:-}" == list ]] ;;
     backup) [[ "${2:-}" == list || "${2:-}" == status ]] ;;
     access|mail-stop) [[ "${3:-status}" == status ]] ;;

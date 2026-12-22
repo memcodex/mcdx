@@ -50,6 +50,7 @@ Replace `<domain>` with your site. Every option: `mcdx help` and `mcdx sites` on
 | `mcdx suspend <domain>` · `resume <domain>` | offline / back online (data untouched) |
 | `mcdx delete <domain>` | delete the site (with a final archive) |
 | `mcdx suspend <domain> --maintenance` | «under maintenance» page until `mcdx resume` |
+| `mcdx status [--json]` | server status: services, memory, disks, system updates, certificates expiring |
 | `mcdx delete <domain> --later 24h` | suspend now, delete later; `--cancel` to undo |
 | `mcdx www <domain> on\|off` | add or remove `www.<domain>` |
 | `mcdx ssl <domain>` | retry the HTTPS certificate |

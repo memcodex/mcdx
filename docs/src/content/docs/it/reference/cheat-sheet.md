@@ -50,6 +50,7 @@ Sostituisci `<dominio>` con il tuo sito. Tutte le opzioni: `mcdx help` e `mcdx s
 | `mcdx suspend <dominio>` · `resume <dominio>` | offline / di nuovo online (dati intatti) |
 | `mcdx delete <dominio>` | elimina il sito (con archivio finale) |
 | `mcdx suspend <dominio> --maintenance` | pagina «in manutenzione» fino a `mcdx resume` |
+| `mcdx status [--json]` | stato del server: servizi, memoria, dischi, aggiornamenti di sistema, certificati in scadenza |
 | `mcdx delete <dominio> --later 24h` | sospende subito, elimina dopo; `--cancel` annulla |
 | `mcdx www <dominio> on\|off` | aggiunge o toglie `www.<dominio>` |
 | `mcdx ssl <dominio>` | riprova il certificato HTTPS |

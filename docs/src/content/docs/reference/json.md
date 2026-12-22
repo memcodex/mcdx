@@ -76,6 +76,10 @@ Repository addresses never include credentials. Times are in the server's time z
 `mcdx forms <domain> messages --json [--limit N|--all] [--days N] [--form id]` → `messages` (`id`, `form`, `time`, `sent`, `error`,
 `data`: `label`/`value`) and `more`. They hold personal data: give access only to whoever handles the contacts.
 
+`mcdx status --json` → `host`, `os`, `kernel`, `uptime_days`, `load`, `cpus`, `memory` (`total`, `available`, `swap_total`, `swap_free`, bytes),
+`disks` (`mount`, `total`, `used`, `free`, `percent`), `services` (`unit`, `state`, `enabled`), `updates` (`packages`, `security`,
+`reboot_required`) and `certificates_expiring` (within 21 days: `domain`, `expires`, `days`).
+
 ## Commands that change something
 
 Every other command also accepts `--json`: it runs as usual and ends with one report on standard output:
