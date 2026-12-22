@@ -1769,6 +1769,17 @@ sleep_json() {  # sul sito caricato: pausa automatica del CMS
     "$(json_or_null "$since")" "$(json_or_null "$ultimo")"
 }
 
+plugins_json() {  # plugin di mcdx presenti nel WordPress del sito (mu-plugins) e stato del plugin delle istantanee
+  local f nomi=() dbr=0
+  shopt -s nullglob
+  for f in "${PUBLIC}"/wp-content/mu-plugins/mcdx-*.php; do nomi+=("$(basename "$f" .php)"); done
+  shopt -u nullglob
+  if snapplug_on && db_restore_allowed 2>/dev/null; then dbr=1; fi
+  printf '{"wordpress":%s,"snapshots":%s,"snapshots_db_restore":%s,"present":%s}' \
+    "$(json_bool "$([[ -f "${PUBLIC}/wp-config.php" ]] && echo 1)")" "$(json_bool "$(snapplug_on && echo 1)")" "$(json_bool "$dbr")" \
+    "$(IFS=,; json_list "${nomi[*]}")"
+}
+
 php_json() {  # versione, memory_limit effettivo e versioni installate sul server (per il pannello)
   local ml v inst=() d
   ml="$(php_ini_get memory_limit)"; [[ -n "$ml" ]] || ml="${PHP_MEMORY_LIMIT:-}"
@@ -1787,7 +1798,7 @@ cmd_info() {
     local det=""
     det+=",\"access_detail\":$(access_json),\"sleep_detail\":$(sleep_json)"
     if [[ "${TYPE:-php}" != static && "${TYPE:-php}" != app ]]; then
-      det+=",\"email\":$(email_site_json),\"php_detail\":$(php_json)"
+      det+=",\"email\":$(email_site_json),\"php_detail\":$(php_json),\"mcdx_plugins\":$(plugins_json)"
     fi
     printf '{"format":1,"mcdx":%s,"site":%s%s}\n' "$(json_str "$MCDX_VERSION")" "$(site_json | sed 's/}$//')" "${det}}"
     return 0
