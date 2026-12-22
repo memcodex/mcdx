@@ -7,7 +7,7 @@ Versions follow [semantic versioning](https://semver.org/).
 First public release of MCDX JAM Suite: MCDX Server, MCDX Sites and MCDX Pages.
 
 **MCDX Server**
-- `mcdx`: WordPress sites, several PHP versions (`mcdx php <domain> <version> --snap` takes a snapshot before switching), a kind for each site in `mcdx list` (sviluppo, cms, online; `mcdx tag`), `--json` output for the commands a control panel reads (list, info, snapshots, backups, updates, access, pause, email, monitoring) and a JSON report with steps and outcome for every other command, HTTPS, staging, clones and promotion, import from other hosts;
+- `mcdx`: WordPress sites, several PHP versions (`mcdx php <domain> <version> --snap` takes a snapshot before switching), a kind for each site in `mcdx list` (sviluppo, cms, online; `mcdx tag`), `--json` output for the commands a control panel reads (list, info, snapshots, backups, updates, access, pause, email, monitoring, forms and their messages) and a JSON report with steps and outcome for every other command, HTTPS, staging, clones and promotion, import from other hosts;
   copies send no email (`mcdx mail-stop`, also for any WordPress in development), local applications behind Authelia (`mcdx app`); the Authelia login pages of every protected address lead to the one address that hosts them for the domain
   (`mcdx import`, MCDX Migrate plugin).
 - Access with Authelia on the server (password and second factor) or Cloudflare Access; single sign-on into

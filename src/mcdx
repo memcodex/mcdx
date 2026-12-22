@@ -12226,8 +12226,10 @@ cmd_forms_off() {
 
 cmd_forms_messages() {  # [--form id] [--days N] [--all] [--unsent] [--csv file|-]
   local form="" days="" all=0 unsent=0 csv="" where="site = ?1" params limit=20
+  [[ "$MCDX_JSON" == 1 ]] && limit=50
   while [[ $# -gt 0 ]]; do
     case "$1" in
+      --limit) [[ "${2:-}" =~ ^[0-9]+$ ]] || die "--limit: un numero."; limit="$2"; shift ;;
       --form) form="${2:-}"; shift ;;
       --days) days="${2:-}"; shift ;;
       --all) all=1 ;;
@@ -12248,10 +12250,19 @@ cmd_forms_messages() {  # [--form id] [--days N] [--all] [--unsent] [--csv file|
   rows="$(d1 "SELECT id, form, created, data, sent, error FROM messages WHERE ${where} ORDER BY id DESC LIMIT ${limit}" \
           "$params")" \
     || die "Archivio non raggiungibile."
-  python3 - "$rows" "$csv" "$limit" <<'PYEOF'
+  python3 - "$rows" "$csv" "$limit" "$MCDX_JSON" "$D" <<'PYEOF'
 import csv, json, sys, time
 rows, out, limit = json.loads(sys.argv[1]), sys.argv[2], int(sys.argv[3])
 when = lambda t: time.strftime("%d/%m/%Y %H:%M", time.localtime(t))
+if sys.argv[4] == "1":   # per il pannello: dati personali, si leggono solo con il permesso «moduli»
+    msgs = []
+    for r in rows:
+        try: data = [{"label": v.get("label"), "value": v.get("value")} for v in json.loads(r["data"])]
+        except Exception: data = []
+        msgs.append({"id": r["id"], "form": r["form"], "time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(r["created"])),
+                     "sent": bool(r["sent"]), "error": r["error"] or None, "data": data})
+    print(json.dumps({"format": 1, "domain": sys.argv[5], "limit": limit, "more": len(rows) == limit, "messages": msgs}, ensure_ascii=False))
+    sys.exit(0)
 if out:
     labels = []
     for r in rows:
@@ -12296,6 +12307,46 @@ cmd_forms_purge() {  # [--older giorni] [--yes]
   if [[ $yes == 0 ]]; then local c; read -rp "Eliminare ${n} messaggi di ${D}${older:+ più vecchi di ${older} giorni}? [s/N] " c; [[ "$c" =~ ^[sS]$ ]] || die "Annullato."; fi
   d1 "DELETE FROM messages WHERE site = ? AND created <= ?" "[\"${D}\", ${lim}]" >/dev/null || die "Messaggi non eliminati."
   log "${n} messaggi eliminati"
+}
+
+forms_status_json() {  # sul sito caricato, per il pannello: stato dei moduli, mai chiavi né segreti
+  local servizio=0 row="[]" forms="[]" stats="[]" cfg="{}" w extra=""
+  w="$(forms_wp_site)"
+  [[ -f "$MAIL_SENDERS_EXTRA" ]] && extra="$(grep -v '^[[:space:]]*$' "$MAIL_SENDERS_EXTRA" | paste -sd, -)"
+  if [[ -f "$FORMS_CONF" ]] && ( forms_load ) >/dev/null 2>&1; then
+    servizio=1; forms_load
+    if [[ "${FORMS:-0}" == 1 ]]; then
+      row="$(d1 "SELECT sender, sender_name, keep_days, tem_key IS NOT NULL AS own_tem FROM sites WHERE site = ?" "$(jargs "$D")")" || row="[]"
+      forms="$(d1 "SELECT id, def FROM forms WHERE site = ? ORDER BY id" "$(jargs "$D")")" || forms="[]"
+      stats="$(d1 "SELECT COUNT(*) AS n, SUM(sent = 0) AS ko, MAX(created) AS last FROM messages WHERE site = ?" "$(jargs "$D")")" || stats="[]"
+      if [[ -z "${STATIC_SRC:-}" && -f "/var/www/${w}/public/wp-config.php" ]]; then
+        cfg="$( load_site "$w"; ensure_wpcli; wp_site option get mcdx_forms_cfg --format=json 2>/dev/null || echo '{}' )"
+      fi
+    fi
+  fi
+  python3 - "$MCDX_VERSION" "$D" "$w" "$servizio" "${FORMS:-0}" "${STATIC_SRC:-}" "$row" "$forms" "$stats" "$cfg" "$extra" "${FORMS_BACKEND:-}" <<'PYEOF'
+import json, sys, time
+ver, d, w, srv, on, astro, row, forms, stats, cfg, extra, backend = sys.argv[1:13]
+j = lambda x, dflt: (json.loads(x) if x else dflt)
+try: cfg = json.loads(cfg) or {}
+except Exception: cfg = {}
+row, forms, stats = j(row, []), j(forms, []), j(stats, [])
+r = row[0] if row else {}
+st = stats[0] if stats else {}
+iso = lambda t: time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t)) if t else None
+out = {"format": 1, "mcdx": ver, "domain": d, "service": srv == "1", "backend": backend or None,
+       "enabled": on == "1" and bool(r), "managed_in": "astro" if astro else w,
+       "sender": r.get("sender"), "sender_name": r.get("sender_name") or None, "own_tem": bool(r.get("own_tem")),
+       "keep_days": r.get("keep_days"), "contact_email": cfg.get("contact_email") or None, "contact_tel": cfg.get("contact_tel") or None,
+       "messages": {"count": st.get("n") or 0, "unsent": st.get("ko") or 0, "last": iso(st.get("last"))},
+       "forms": [], "allowed_senders": [x for x in extra.split(",") if x]}
+for f in forms:
+    try:
+        x = json.loads(f["def"])
+        out["forms"].append({"id": x.get("id"), "title": x.get("title"), "to": x.get("to", []), "fields": len(x.get("fields", []))})
+    except Exception: pass
+print(json.dumps(out, ensure_ascii=False))
+PYEOF
 }
 
 cmd_forms_status() {  # sul sito caricato
@@ -12350,6 +12401,7 @@ cmd_forms() {
       return ;;
   esac
   local site="$1"; shift
+  if [[ "$MCDX_JSON" == 1 && "${1:-status}" == status ]]; then load_site "$site"; forms_status_json; return 0; fi
   forms_load
   load_site "$site"
   local sub="${1:-status}"; [[ $# -gt 0 ]] && shift
@@ -14337,6 +14389,7 @@ json_legge() {
     access|mail-stop) [[ "${3:-status}" == status ]] ;;
     sleep) [[ $# -eq 1 || "${3:-status}" == status ]] ;;
     email|mail|monitor) [[ "${2:-status}" == status ]] ;;
+    forms) [[ $# -ge 2 && "${2:-}" != setup && ( "${3:-status}" == status || "${3:-}" == messages ) ]] ;;
     *) return 1 ;;
   esac
 }

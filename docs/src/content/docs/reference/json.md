@@ -68,6 +68,12 @@ Repository addresses never include credentials. Times are in the server's time z
 `mcdx email status --json` → the server SMTP (`configured`, `via`, `host`, `port`, `from`; never the key) and `senders` added with
 `mcdx email sender add`. `mcdx monitor status --json` → `hub` and `agent` (`state`, `url` / `hub`, or `null` if not installed) and `version`.
 
+`mcdx forms <domain> status --json` → `service` (forms service set up on the server), `backend`, `enabled`, `managed_in`
+(the WordPress where forms are edited, or `astro`), `sender`, `sender_name`, `own_tem`, `keep_days`, `contact_email`, `contact_tel`,
+`messages` (`count`, `unsent`, `last`), `forms` (`id`, `title`, `to`, `fields`) and `allowed_senders`; never keys.
+`mcdx forms <domain> messages --json [--limit N|--all] [--days N] [--form id]` → `messages` (`id`, `form`, `time`, `sent`, `error`,
+`data`: `label`/`value`) and `more`. They hold personal data: give access only to whoever handles the contacts.
+
 ## Commands that change something
 
 Every other command also accepts `--json`: it runs as usual and ends with one report on standard output:

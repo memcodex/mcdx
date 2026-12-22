@@ -68,6 +68,12 @@ Gli indirizzi dei repository non contengono mai credenziali. Gli orari sono nel 
 `mcdx email status --json` → l'SMTP del server (`configured`, `via`, `host`, `port`, `from`; mai la chiave) e i `senders` aggiunti con
 `mcdx email sender add`. `mcdx monitor status --json` → `hub` e `agent` (`state`, `url` / `hub`, o `null` se non installati) e `version`.
 
+`mcdx forms <dominio> status --json` → `service` (servizio moduli configurato sul server), `backend`, `enabled`, `managed_in`
+(il WordPress dove si modificano i moduli, o `astro`), `sender`, `sender_name`, `own_tem`, `keep_days`, `contact_email`, `contact_tel`,
+`messages` (`count`, `unsent`, `last`), `forms` (`id`, `title`, `to`, `fields`) e `allowed_senders`; mai chiavi.
+`mcdx forms <dominio> messages --json [--limit N|--all] [--days N] [--form id]` → `messages` (`id`, `form`, `time`, `sent`, `error`,
+`data`: `label`/`value`) e `more`. Contengono dati personali: dai accesso solo a chi gestisce i contatti.
+
 ## Comandi che modificano
 
 Anche tutti gli altri comandi accettano `--json`: vengono eseguiti come sempre e finiscono con un resoconto sull'output standard:
