@@ -14,7 +14,7 @@ mcdx list cms --json
 mcdx info esempio.it --json
 ```
 
-Disponibile per `list`, `info`, `snap list`, `backup list|status`, `wp-check`, `access|sleep|mail-stop <dominio> status`, `archive list`, `email status` e `monitor status`. Con gli altri comandi `--json` si ferma con un errore.
+Disponibile per `list`, `info`, `snap list`, `backup list|status`, `wp-check`, `access|sleep|mail-stop <dominio> status`, `archive list`, `redirect <dominio> list`, `redirect domains`, `email status` e `monitor status`. Con gli altri comandi `--json` si ferma con un errore.
 
 ## Formato
 
@@ -50,6 +50,8 @@ Password e chiavi non compaiono mai (la password del database si legge con `mcdx
 
 `mcdx snap list <dominio> --json` → `{"format":1,"mcdx":"…","domain":"…","auto":{"every_min":60,"remote":false,"last":"…","keep_local":24},"local":[…],"previews":{"host":"…","ids":[…]},"remote":{"destination":"…","snapshots":[…]}}`:
 `local` sono le istantanee sul server (`id`, `time`, `bytes` = spazio che aggiunge ognuna, `note`), `remote` quelle nel bucket (`id`, `time`, `note`, `static` = c'è anche la copia pubblica).
+
+`mcdx redirect <dominio> list --json` → `{"format":1,"domain":"…","redirects":[{"from":"/vecchia/","to":"/nuova/","code":301}]}`; `mcdx redirect domains --json` → `{"format":1,"domains":[{"from":"vecchio.it","to":"https://nuovo.it","code":301,"keep_path":true}]}`.
 
 `mcdx archive list --json` → `{"format":1,"archives":[{"domain":"…","time":"…","bytes":…,"file":"…","exists":false}]}`: archivi dei siti eliminati, dal più recente; `exists` = sul server c'è di nuovo un sito con quel nome.
 

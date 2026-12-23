@@ -14,7 +14,7 @@ mcdx list cms --json
 mcdx info example.com --json
 ```
 
-Available for `list`, `info`, `snap list`, `backup list|status`, `wp-check`, `access|sleep|mail-stop <domain> status`, `archive list`, `email status` and `monitor status`. On any other command `--json` stops with an error.
+Available for `list`, `info`, `snap list`, `backup list|status`, `wp-check`, `access|sleep|mail-stop <domain> status`, `archive list`, `redirect <domain> list`, `redirect domains`, `email status` and `monitor status`. On any other command `--json` stops with an error.
 
 ## Format
 
@@ -50,6 +50,8 @@ Passwords and keys are never part of the output (use `mcdx info` without `--json
 
 `mcdx snap list <domain> --json` → `{"format":1,"mcdx":"…","domain":"…","auto":{"every_min":60,"remote":false,"last":"…","keep_local":24},"local":[…],"previews":{"host":"…","ids":[…]},"remote":{"destination":"…","snapshots":[…]}}`:
 `local` are the snapshots on the server (`id`, `time`, `bytes` = space each one adds, `note`), `remote` those in the bucket (`id`, `time`, `note`, `static` = also has the public copy).
+
+`mcdx redirect <domain> list --json` → `{"format":1,"domain":"…","redirects":[{"from":"/old/","to":"/new/","code":301}]}`; `mcdx redirect domains --json` → `{"format":1,"domains":[{"from":"old.it","to":"https://new.it","code":301,"keep_path":true}]}`.
 
 `mcdx archive list --json` → `{"format":1,"archives":[{"domain":"…","time":"…","bytes":…,"file":"…","exists":false}]}`: archives of deleted sites, newest first; `exists` = a site with that name is on the server again.
 

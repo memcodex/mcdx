@@ -9469,6 +9469,18 @@ cmd_redirect() {
   case "$1" in
     sync) redir_sync_all; log "Redirect sincronizzati"; return ;;
     domains)
+      if [[ "$MCDX_JSON" == 1 ]]; then
+        python3 -c '
+import json, sys
+r = []
+try:
+    for l in open(sys.argv[1], encoding="utf-8"):
+        p = l.rstrip("\n").split("\t")
+        if len(p) >= 4: r.append({"from": p[0], "to": p[1], "code": int(p[2]), "keep_path": p[3] == "1"})
+except OSError: pass
+print(json.dumps({"format": 1, "domains": r}, ensure_ascii=False))' "$REDIR_DOMAINS"
+        return
+      fi
       [[ -s "$REDIR_DOMAINS" ]] || { echo "Nessun redirect di dominio."; return; }
       awk -F'\t' '{printf "%-30s → %s  (%s%s)\n", $1, $2, $3, $4=="1"?", conserva il percorso":""}' "$REDIR_DOMAINS"; return ;;
     domain)
@@ -9507,6 +9519,16 @@ cmd_redirect() {
   case "$sub" in
     list)
       rm -f "$bak"
+      if [[ "$MCDX_JSON" == 1 ]]; then
+        python3 -c '
+import json, sys
+r = []
+for l in open(sys.argv[1], encoding="utf-8"):
+    p = l.rstrip("\n").split("\t")
+    if len(p) >= 3: r.append({"from": p[0], "to": p[1], "code": int(p[2]) if p[2].isdigit() else 301})
+print(json.dumps({"format": 1, "domain": sys.argv[2], "redirects": r}, ensure_ascii=False))' "$f" "$D"
+        return
+      fi
       [[ -s "$f" ]] || { echo "${D}: nessun redirect (aggiungi: mcdx redirect ${D} add /vecchia/ /nuova/)"; return; }
       awk -F'\t' '{printf "%s  %-40s → %s\n", $3, $1, $2}' "$f"
       echo "($(wc -l < "$f") redirect)"; return ;;
@@ -15341,6 +15363,7 @@ json_legge() {
   case "$1" in
     list|info|wp-check|status) return 0 ;;
     archive|archivio) [[ "${2:-list}" == list ]] ;;
+    redirect) [[ "${2:-}" == domains || ( $# -ge 2 && "${3:-list}" == list && "${2:-}" != domain && "${2:-}" != sync ) ]] ;;
     snap) [[ "${2:-}" == list || ( "${2:-}" == auto && "${3:-}" != --due && "${4:-status}" == status ) ]] ;;
     backup) [[ "${2:-}" == list || "${2:-}" == status ]] ;;
     access|mail-stop) [[ "${3:-status}" == status ]] ;;
