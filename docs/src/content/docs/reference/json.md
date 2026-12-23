@@ -47,7 +47,7 @@ Passwords and keys are never part of the output (use `mcdx info` without `--json
 
 ## Snapshots and backups
 
-`mcdx snap list <domain> --json` → `{"format":1,"mcdx":"…","domain":"…","local":[…],"remote":{"destination":"…","snapshots":[…]}}`:
+`mcdx snap list <domain> --json` → `{"format":1,"mcdx":"…","domain":"…","auto":{"every_min":60,"remote":false,"last":"…","keep_local":24},"local":[…],"remote":{"destination":"…","snapshots":[…]}}`:
 `local` are the snapshots on the server (`id`, `time`, `bytes` = space each one adds, `note`), `remote` those in the bucket (`id`, `time`, `note`).
 
 `mcdx backup list [<domain>] --json` → `{"format":1,"mcdx":"…","destination":"…","backups":[…]}`, each with `id`, `time`,

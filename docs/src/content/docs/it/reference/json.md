@@ -47,7 +47,7 @@ Password e chiavi non compaiono mai (la password del database si legge con `mcdx
 
 ## Istantanee e backup
 
-`mcdx snap list <dominio> --json` → `{"format":1,"mcdx":"…","domain":"…","local":[…],"remote":{"destination":"…","snapshots":[…]}}`:
+`mcdx snap list <dominio> --json` → `{"format":1,"mcdx":"…","domain":"…","auto":{"every_min":60,"remote":false,"last":"…","keep_local":24},"local":[…],"remote":{"destination":"…","snapshots":[…]}}`:
 `local` sono le istantanee sul server (`id`, `time`, `bytes` = spazio che aggiunge ognuna, `note`), `remote` quelle nel bucket (`id`, `time`, `note`).
 
 `mcdx backup list [<dominio>] --json` → `{"format":1,"mcdx":"…","destination":"…","backups":[…]}`, ognuno con `id`, `time`,

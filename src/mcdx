@@ -3396,9 +3396,9 @@ snap_create() {  # $1 = nota, $2 = "noprune" per non eliminare le vecchie
   log "Istantanea ${id} di ${D}${note:+ (${note})}, spazio occupato: ${real}"
 }
 
-snap_prune() {  # tiene le ultime SNAP_KEEP; $1 = istantanea da non eliminare
-  local keep="$1" all n
-  mapfile -t all < <(snap_list_dirs)
+snap_prune() {  # tiene le ultime SNAP_KEEP fatte a mano (le automatiche hanno la loro conservazione); $1 = da non eliminare
+  local keep="$1" all n d
+  all=(); while read -r d; do [[ -n "$d" ]] && ! snap_e_auto "$d" && all+=("$d"); done < <(snap_list_dirs)
   n=${#all[@]}
   local i=0
   while (( n > SNAP_KEEP )) && (( i < ${#all[@]} )); do
@@ -3408,6 +3408,117 @@ snap_prune() {  # tiene le ultime SNAP_KEEP; $1 = istantanea da non eliminare
     fi
     i=$((i+1))
   done
+}
+
+# ----------------------------------------------------------------- istantanee automatiche
+# mcdx snap auto <dominio> 10m|30m|1h|6h|off [--remote] | status: un timer ogni 10 minuti fa un'istantanea quando è passato
+# l'intervallo E qualcosa è cambiato (file o database); quelle automatiche locali sono al massimo SNAP_AUTO_KEEP,
+# nel bucket (--remote, deduplicate da restic) si tengono le ultime 24 ore, 7 giorni e 4 settimane.
+SNAPAUTO_DIR="${CONF_DIR}/snap-auto"
+SNAP_AUTO_KEEP="${SNAP_AUTO_KEEP:-24}"
+SNAP_AUTO_NOTE="automatica"
+
+snap_e_auto() { [[ "$(head -1 "${1}/nota" 2>/dev/null)" == "$SNAP_AUTO_NOTE" ]]; }
+
+snapauto_timer() {
+  cat > /etc/systemd/system/mcdx-snap-auto.service <<'EOF'
+[Unit]
+Description=Istantanee automatiche dei siti (mcdx snap auto)
+
+[Service]
+Type=oneshot
+Nice=10
+IOSchedulingClass=idle
+ExecStart=/usr/local/sbin/mcdx snap auto --due
+EOF
+  cat > /etc/systemd/system/mcdx-snap-auto.timer <<'EOF'
+[Unit]
+Description=Istantanee automatiche dei siti ogni 10 minuti (solo se qualcosa è cambiato)
+
+[Timer]
+OnCalendar=*:0/10
+RandomizedDelaySec=60
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+  systemctl daemon-reload
+  systemctl enable --now mcdx-snap-auto.timer >/dev/null 2>&1 || true
+}
+
+snapauto_json() {  # sul sito caricato
+  local f="${SNAPAUTO_DIR}/${D}" every=0 remote=0 last=""
+  if [[ -f "$f" ]]; then every="$(sed -n 's/^every=//p' "$f")"; remote="$(sed -n 's/^remote=//p' "$f")"; fi
+  [[ -f "${f}.last" ]] && last="$(date -r "${f}.last" '+%F %T')"
+  printf '{"every_min":%s,"remote":%s,"last":%s,"keep_local":%s}' "$(json_int "${every:-0}")" "$(json_bool "${remote:-0}")" "$(json_or_null "$last")" "$(json_int "$SNAP_AUTO_KEEP")"
+}
+
+snapauto_set() {  # $1 dominio, $2 10m|30m|1h|6h|off|status, $3 --remote
+  load_site "$1"
+  local f="${SNAPAUTO_DIR}/${D}" min
+  case "${2:-status}" in
+    status)
+      if [[ "$MCDX_JSON" == 1 ]]; then snapauto_json; echo; return 0; fi
+      if [[ -f "$f" ]]; then echo "${D}: istantanea automatica ogni $(sed -n 's/^every=//p' "$f") minuti$(grep -qx 'remote=1' "$f" && echo ", anche nel bucket")$([[ -f "${f}.last" ]] && echo "; l'ultima: $(date -r "${f}.last" '+%F %H:%M')")"
+      else echo "${D}: istantanee automatiche spente."; fi
+      return 0 ;;
+    off) rm -f "$f" "${f}.last" "${f}.hash"; log "${D}: istantanee automatiche spente (quelle già fatte restano)"; return 0 ;;
+    10m) min=10 ;; 30m) min=30 ;; 1h) min=60 ;; 6h) min=360 ;;
+    *) die "Uso: mcdx snap auto <dominio> 10m|30m|1h|6h|off [--remote] | status" ;;
+  esac
+  [[ "${TYPE:-php}" != static || -n "${STATIC_SRC:-}" ]] || die "${D} è la copia statica: le istantanee automatiche vanno sul suo CMS (${CMS})."
+  local remote=0
+  if [[ "${3:-}" == --remote ]]; then ( bk_select ) >/dev/null 2>&1 || die "Nessuna destinazione di backup configurata: mcdx backup setup"; remote=1; fi
+  mkdir -p "$SNAPAUTO_DIR"; chmod 700 "$SNAPAUTO_DIR"
+  printf 'every=%s
+remote=%s
+' "$min" "$remote" > "$f"
+  snapauto_timer
+  log "${D}: istantanea automatica ogni ${min} minuti, solo quando qualcosa cambia$([[ $remote == 1 ]] && echo "; anche nel bucket (24 ore, 7 giorni, 4 settimane)")"
+}
+
+snapauto_due() {  # dal timer
+  local f dom every remote ora last cambi hash vecchio
+  shopt -s nullglob
+  for f in "${SNAPAUTO_DIR}"/*; do
+    [[ "$f" == *.last || "$f" == *.hash ]] && continue
+    dom="$(basename "$f")"
+    [[ -f "${SITES_DIR}/${dom}.conf" ]] || { rm -f "$f" "${f}.last" "${f}.hash"; continue; }
+    every="$(sed -n 's/^every=//p' "$f")"; remote="$(sed -n 's/^remote=//p' "$f")"
+    ora="$(date +%s)"; last=0; [[ -f "${f}.last" ]] && last="$(date -r "${f}.last" +%s)"
+    (( ora - last >= every * 60 - 30 )) || continue
+    (
+      load_site "$dom" >/dev/null 2>&1 || exit 0
+      [[ "$STATUS" == active && "${ASLEEP:-0}" != 1 ]] || exit 0   # sospeso o in pausa: niente cambia
+      cambi=0
+      if [[ ! -f "${f}.last" ]] || [[ -n "$(find "$PUBLIC" -newer "${f}.last" -type f -not -path '*/wp-content/cache/*' -not -path '*/wp-content/upgrade/*' -print -quit 2>/dev/null)" ]]; then cambi=1; fi
+      if [[ -n "${DB_NAME:-}" ]]; then
+        hash="$(mysqldump --single-transaction --quick --skip-dump-date --skip-comments "$DB_NAME" 2>/dev/null | md5sum | cut -d' ' -f1)"
+        vecchio="$(cat "${f}.hash" 2>/dev/null || true)"
+        [[ "$hash" != "$vecchio" ]] && cambi=1
+      fi
+      if [[ $cambi == 0 ]]; then touch "${f}.last"; exit 0; fi   # niente di nuovo: si riparte a contare
+      snap_create "$SNAP_AUTO_NOTE" noprune >/dev/null 2>&1 || { warn "${dom}: istantanea automatica non riuscita"; exit 0; }
+      # solo le automatiche, le più vecchie oltre SNAP_AUTO_KEEP
+      local tutte=() d n
+      while read -r d; do [[ -n "$d" ]] && snap_e_auto "$d" && tutte+=("$d"); done < <(snap_list_dirs)
+      n=${#tutte[@]}; local i=0
+      while (( n > SNAP_AUTO_KEEP )); do rm -rf "${tutte[$i]}"; i=$((i+1)); n=$((n-1)); done
+      if [[ "$remote" == 1 ]] && ( bk_select ) >/dev/null 2>&1; then
+        ( bk_select >/dev/null 2>&1
+          bk_dump "$D" >/dev/null 2>&1 || exit 0
+          restic_run backup --quiet --tag "site:${D}" --tag snap --tag auto --tag "nota:${SNAP_AUTO_NOTE}" \
+            --exclude "${ROOT}/tmp" --exclude "${PUBLIC}/wp-content/cache" --exclude "${PUBLIC}/wp-content/upgrade" --exclude "*.log" \
+            "$ROOT" "${BK_DUMPS}/${D}" "$META" >/dev/null 2>&1
+          restic_run forget --quiet --tag "snap,auto,site:${D}" --group-by host --keep-hourly 24 --keep-daily 7 --keep-weekly 4 >/dev/null 2>&1 ) || true
+      fi
+      [[ -n "${hash:-}" ]] && printf '%s\n' "$hash" > "${f}.hash"
+      touch "${f}.last"
+      snap_status_write >/dev/null 2>&1 || true
+    )
+  done
+  return 0
 }
 
 snap_resolve() {  # $1 = id o "last" → percorso
@@ -3460,7 +3571,7 @@ snap_list_json() {  # istantanee del sito caricato: locali (con spazio occupato)
     dest="$( ( bk_select >/dev/null 2>&1; printf '%s' "${BK_CUR:-}" ) )"
     remote="$( ( bk_select >/dev/null 2>&1; restic snapshots --tag "snap,site:${D}" --json 2>/dev/null ) || echo '[]')"
   fi
-  printf '%s' "$remote" | SITE="$D" DEST="$dest" VER="$MCDX_VERSION" python3 -c '
+  printf '%s' "$remote" | SITE="$D" DEST="$dest" VER="$MCDX_VERSION" AUTO="$(snapauto_json)" python3 -c '
 import json, os, sys
 loc = []
 for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
@@ -3473,7 +3584,7 @@ try: rem = json.load(sys.stdin) or []
 except Exception: rem = []
 rem = [{"id": x["short_id"], "time": x["time"][:19].replace("T", " "),
         "note": next((t[5:] for t in x.get("tags", []) if t.startswith("nota:")), "")} for x in sorted(rem, key=lambda x: x["time"])]
-print(json.dumps({"format": 1, "mcdx": os.environ["VER"], "domain": os.environ["SITE"], "local": loc,
+print(json.dumps({"format": 1, "mcdx": os.environ["VER"], "domain": os.environ["SITE"], "auto": json.loads(os.environ["AUTO"]), "local": loc,
                   "remote": {"destination": os.environ["DEST"] or None, "snapshots": rem}}, ensure_ascii=False))
 ' "$tsv"
   rm -f "$tsv"
@@ -3553,6 +3664,9 @@ cmd_snap_restore() {
 cmd_snap() {
   [[ $# -ge 1 ]] || die "Uso: mcdx snap <dominio> [nota] | snap list|restore|delete <dominio> ..."
   case "$1" in
+    auto)
+      [[ $# -ge 2 ]] || die "Uso: mcdx snap auto <dominio> 10m|30m|1h|6h|off [--remote] | status  ·  mcdx snap auto --due"
+      if [[ "$2" == --due ]]; then snapauto_due; else snapauto_set "$2" "${3:-status}" "${4:-}"; fi ;;
     list)
       [[ $# -ge 2 ]] || die "Uso: mcdx snap list <dominio>"
       load_site "$2"; if [[ "$MCDX_JSON" == 1 ]]; then snap_list_json; else cmd_snap_list; fi ;;
@@ -14911,7 +15025,7 @@ esac
 json_legge() {
   case "$1" in
     list|info|wp-check|status) return 0 ;;
-    snap) [[ "${2:-}" == list ]] ;;
+    snap) [[ "${2:-}" == list || ( "${2:-}" == auto && "${3:-}" != --due && "${4:-status}" == status ) ]] ;;
     backup) [[ "${2:-}" == list || "${2:-}" == status ]] ;;
     access|mail-stop) [[ "${3:-status}" == status ]] ;;
     sleep) [[ $# -eq 1 || "${3:-status}" == status ]] ;;
