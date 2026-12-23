@@ -104,7 +104,8 @@ Sostituisci `<dominio>` con il tuo sito. Tutte le opzioni: `mcdx help` e `mcdx s
 | `mcdx sites forms <dominio> on` | moduli di contatto |
 | `mcdx sites search <dominio> on\|off` | ricerca nel sito statico |
 | `mcdx sites noindex <dominio> on\|off` | fuori dai motori di ricerca |
-| `mcdx sites stats <dominio> on\|off` | clic su telefono, WhatsApp, email |
+| `mcdx sites stats <dominio> on\|off` | visite (pagina, provenienza, dispositivo, paese) e clic su telefono, WhatsApp, email: niente cookie, IP non salvato |
+| `mcdx privacy-check <dominio>` | quali servizi esterni contattano le pagine pubblicate (font, video, mappe, script) e se serve il consenso |
 | `mcdx sites shop <dominio> check [--json]` | prima del negozio ibrido: plugin che in statico non funzionano, azioni AJAX pubbliche, pagamenti |
 | `mcdx sites shop <dominio> ibrido [--install]` | negozio WooCommerce ibrido (`--install`: negozio nuovo, WooCommerce installato in euro/Italia) |
 

@@ -51,6 +51,8 @@ Password e chiavi non compaiono mai (la password del database si legge con `mcdx
 `mcdx snap list <dominio> --json` → `{"format":1,"mcdx":"…","domain":"…","auto":{"every_min":60,"remote":false,"last":"…","keep_local":24},"local":[…],"previews":{"host":"…","ids":[…]},"remote":{"destination":"…","snapshots":[…]}}`:
 `local` sono le istantanee sul server (`id`, `time`, `bytes` = spazio che aggiunge ognuna, `note`), `remote` quelle nel bucket (`id`, `time`, `note`, `static` = c'è anche la copia pubblica).
 
+`mcdx stats <dominio> --days 7|30|90 --json` → `{"format":1,"domain":"…","enabled":true,"days":30,"since":"…","views":{"total","by_day","pages","referrers","devices","countries"},"interactions":{"total","by_day","kinds","targets","pages"}}` (`{"enabled":false}` se il conteggio è spento). `mcdx privacy-check <dominio> --json` → `{"format":1,"domain":"…","pages":14,"result":"pulito|informativa|consenso","services":[{"host","service","level","kinds","pages","example"}]}`.
+
 `mcdx redirect <dominio> list --json` → `{"format":1,"domain":"…","redirects":[{"from":"/vecchia/","to":"/nuova/","code":301}]}`; `mcdx redirect domains --json` → `{"format":1,"domains":[{"from":"vecchio.it","to":"https://nuovo.it","code":301,"keep_path":true}]}`.
 
 `mcdx archive list --json` → `{"format":1,"archives":[{"domain":"…","time":"…","bytes":…,"file":"…","exists":false}]}`: archivi dei siti eliminati, dal più recente; `exists` = sul server c'è di nuovo un sito con quel nome.

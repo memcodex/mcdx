@@ -257,6 +257,7 @@
 #    mcdx sites forms [status]          siti con i moduli, messaggi ricevuti e non inviati
 #    mcdx sites forms <dominio> email [--fix]   SPF, DKIM, DMARC e MX del mittente (--fix: li aggiunge su Cloudflare)
 #    mcdx sites stats <dominio> on|off | [--days 30] [--csv file]
+#    mcdx privacy-check <dominio> [--json]   servizi esterni contattati dalle pagine (font, video, mappe, script)
 #                                    conteggio dei clic su telefono, WhatsApp, email e dei moduli inviati
 #                                    (senza cookie né dati personali)
 #
@@ -11514,7 +11515,7 @@ forms_worker_js() { cat <<'JSEOF'
 // mcdx-forms — riceve i moduli dei siti gestiti da mcdx, li invia via Scaleway TEM
 // e (se previsto) ne conserva una copia in D1. Pubblicato e aggiornato da "mcdx forms setup".
 const VERSION = "2";
-const HIT_KINDS = ["tel", "whatsapp", "email", "form", "custom"];
+const HIT_KINDS = ["tel", "whatsapp", "email", "form", "custom", "view"];
 const KEEP_HITS_DAYS = 400;
 const MAX_BODY = 65536;
 const LIMITS = { textarea: 5000, default: 300 };
@@ -11670,7 +11671,27 @@ async function hit(req, env, origin) {
   if (!from || !hostAllowed(from, site.hosts.split(/\s+/).filter(Boolean))) return;
   let target = String(fd.get("target") || "").slice(0, 80);
   if (kind === "tel" || kind === "whatsapp") target = target.replace(/[^\d+]/g, "");
+  if (kind === "view") {   // visita: pagina e provenienza (solo il dominio); a parte tipo di schermo e paese, senza legarli alla pagina
+    const hosts = site.hosts.split(/\s+/).filter(Boolean);
+    const dev = fd.get("dev") === "m" ? "m" : "d";
+    const country = String((req.cf && req.cf.country) || req.headers.get("CF-IPCountry") || "").toUpperCase().replace(/[^A-Z]/g, "").slice(0, 2);
+    await count(env, siteName, "view", refName(target, hosts), String(fd.get("page") || "/").slice(0, 200));
+    await count(env, siteName, "vmeta", dev + "|" + country, "");
+    return;
+  }
   await count(env, siteName, kind, target, String(fd.get("page") || "/").slice(0, 200));
+}
+
+// provenienza: niente percorso; motori e social con un nome solo; il sito stesso = vuoto
+function refName(t, hosts) {
+  t = String(t || "").toLowerCase().replace(/^www\./, "").replace(/[^a-z0-9.-]/g, "").slice(0, 60);
+  if (!t || hostAllowed(t, hosts)) return "";
+  const g = [[/(^|\.)google\./, "google"], [/(^|\.)bing\.com$/, "bing"], [/(^|\.)duckduckgo\.com$/, "duckduckgo"], [/(^|\.)yahoo\./, "yahoo"],
+    [/(^|\.)ecosia\.org$/, "ecosia"], [/(^|\.)(facebook\.com|fb\.com|fb\.me)$/, "facebook"], [/(^|\.)instagram\.com$/, "instagram"],
+    [/(^|\.)(linkedin\.com|lnkd\.in)$/, "linkedin"], [/(^|\.)(t\.co|x\.com|twitter\.com)$/, "x"], [/(^|\.)(youtube\.com|youtu\.be)$/, "youtube"],
+    [/(^|\.)(chatgpt\.com|openai\.com)$/, "chatgpt"], [/(^|\.)perplexity\.ai$/, "perplexity"], [/(^|\.)android-app$/, "app"]];
+  for (const [re, n] of g) if (re.test(t)) return n;
+  return t;
 }
 
 function count(env, site, kind, target, page) {
@@ -11704,12 +11725,14 @@ function pathOf(u) { try { return u ? new URL(u).pathname : "/"; } catch { retur
 
 // script per le pagine: <script defer src=".../_mcdx/form?js" data-site="dominio"></script>
 const HIT_JS = String.raw`(function(){var s=document.currentScript;if(!s)return;var site=s.getAttribute("data-site"),u=s.src.split("?")[0]+"?hit";
-function send(k,t){try{var f=new FormData();f.append("_site",site);f.append("kind",k);f.append("target",t||"");f.append("page",location.pathname);
+function send(k,t,x){try{var f=new FormData();f.append("_site",site);f.append("kind",k);f.append("target",t||"");f.append("page",location.pathname);if(x)for(var n in x)f.append(n,x[n]);
 if(!(navigator.sendBeacon&&navigator.sendBeacon(u,f)))fetch(u,{method:"POST",body:f,keepalive:true,mode:"no-cors"});}catch(e){}}
 document.addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a,[data-mcdx-hit]");if(!a)return;
 var c=a.getAttribute("data-mcdx-hit");if(c)return send("custom",c);var h=(a.getAttribute("href")||"").trim();
 if(/^tel:/i.test(h))send("tel",h.slice(4));else if(/^(https?:)?\/\/(wa\.me|api\.whatsapp\.com|web\.whatsapp\.com|chat\.whatsapp\.com)/i.test(h)||/^whatsapp:/i.test(h))send("whatsapp",(h.match(/wa\.me\/(\+?\d+)|phone=(\+?\d+)/)||[]).slice(1).join(""));
-else if(/^mailto:/i.test(h))send("email",h.slice(7).split("?")[0]);},true);})();`;
+else if(/^mailto:/i.test(h))send("email",h.slice(7).split("?")[0]);},true);
+if(!navigator.webdriver&&document.visibilityState!=="prerender"){var r="";try{r=document.referrer?new URL(document.referrer).hostname:"";}catch(e){}
+send("view",r,{dev:(window.matchMedia&&matchMedia("(pointer:coarse)").matches)||screen.width<768?"m":"d"});}})();`;
 
 function validate(form, fd) {
   const values = [], errors = {};
@@ -12714,9 +12737,72 @@ forms_srv_files() {  # sul sito che esegue il gestore (caricato): gestore e cart
   local d="${1:-$ROOT}/forms" u="${2:-$SITE_USER}"
   mkdir -p "${d}/spool" "${d}/rl"
   [[ -n "${1:-}" ]] && chmod 755 "$1"
-  forms_srv_handler_php > "${d}/handler.php"
-  chown root:root "$d" "${d}/handler.php"; chmod 755 "$d"; chmod 644 "${d}/handler.php"
+  forms_srv_handler_php > "${d}/handler.php"; forms_hit_js > "${d}/hit.js"
+  chown root:root "$d" "${d}/handler.php" "${d}/hit.js"; chmod 755 "$d"; chmod 644 "${d}/handler.php" "${d}/hit.js"
   chown "${u}:${u}" "${d}/spool" "${d}/rl"; chmod 750 "${d}/spool" "${d}/rl"
+}
+
+forms_hit_js() {  # lo script del conteggio, lo stesso del Worker
+  forms_worker_js | python3 -c 'import sys,re; t=sys.stdin.read(); print(re.search(r"const HIT_JS = String\.raw`(.*?)`;", t, re.S).group(1))'
+}
+
+forms_srv_refresh() {  # gestore aggiornato dopo un aggiornamento di mcdx (dal timer)
+  local d; d="$(forms_srv_root)/forms"
+  [[ -f "${d}/handler.php" ]] || return 0
+  if ! cmp -s <(forms_srv_handler_php) "${d}/handler.php" || ! cmp -s <(forms_hit_js) "${d}/hit.js"; then
+    forms_srv_handler_php > "${d}/handler.php.new" && mv -f "${d}/handler.php.new" "${d}/handler.php"
+    forms_hit_js > "${d}/hit.js"; chown root:root "${d}/handler.php" "${d}/hit.js"; chmod 644 "${d}/handler.php" "${d}/hit.js"
+    forms_srv_config || true
+  fi
+}
+
+forms_srv_hits() {  # sul sito caricato: le righe dei conteggi diventano totali per giorno nel database
+  local d f; d="$(forms_srv_root)/forms/spool"; f="${d}/hits.log"
+  [[ -s "$f" ]] || return 0
+  mv -f "$f" "${f}.lavoro"
+  python3 - "$FORMS_SQLITE" "${f}.lavoro" "$D" "${TIMEZONE:-UTC}" "$(forms_hosts)" <<'PYEOF' || true
+import datetime, json, re, sqlite3, sys
+from collections import Counter
+try:
+    from zoneinfo import ZoneInfo
+    tz = ZoneInfo(sys.argv[4])
+except Exception:
+    tz = datetime.timezone.utc
+db, path, site, hosts = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[5].split()
+G = [(r"(^|\.)google\.", "google"), (r"(^|\.)bing\.com$", "bing"), (r"(^|\.)duckduckgo\.com$", "duckduckgo"), (r"(^|\.)yahoo\.", "yahoo"),
+     (r"(^|\.)ecosia\.org$", "ecosia"), (r"(^|\.)(facebook\.com|fb\.com|fb\.me)$", "facebook"), (r"(^|\.)instagram\.com$", "instagram"),
+     (r"(^|\.)(linkedin\.com|lnkd\.in)$", "linkedin"), (r"(^|\.)(t\.co|x\.com|twitter\.com)$", "x"), (r"(^|\.)(youtube\.com|youtu\.be)$", "youtube"),
+     (r"(^|\.)(chatgpt\.com|openai\.com)$", "chatgpt"), (r"(^|\.)perplexity\.ai$", "perplexity"), (r"(^|\.)android-app$", "app")]
+def ref(t):
+    t = re.sub(r"[^a-z0-9.-]", "", str(t).lower())
+    t = t[4:] if t.startswith("www.") else t
+    t = t[:60]
+    if not t or any(t == h or t.endswith("." + h) for h in hosts): return ""
+    for rx, n in G:
+        if re.search(rx, t): return n
+    return t
+def page(p):
+    p = re.split(r"[?#]", str(p))[0] or "/"
+    return (p[:-10] if p.endswith("/index.html") else p)[:200]
+c = Counter()
+for l in open(path, encoding="utf-8", errors="replace"):
+    try: x = json.loads(l)
+    except Exception: continue
+    day = datetime.datetime.fromtimestamp(int(x.get("ts", 0)), tz).strftime("%Y-%m-%d")
+    k, t = x.get("k"), str(x.get("t", ""))[:80]
+    if k == "view":
+        c[(day, "view", ref(t), page(x.get("p", "/")))] += 1
+        c[(day, "vmeta", ("m" if x.get("v") == "m" else "d") + "|" + re.sub(r"[^A-Z]", "", str(x.get("c", "")))[:2], "")] += 1
+    elif k in ("tel", "whatsapp", "email", "custom"):
+        if k in ("tel", "whatsapp"): t = re.sub(r"[^\d+]", "", t)
+        c[(day, k, t, page(x.get("p", "/")))] += 1
+db = sqlite3.connect(db, timeout=30)
+for (day, k, t, p), n in c.items():
+    db.execute("INSERT INTO hits (site, day, kind, target, page, n) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (site, day, kind, target, page) DO UPDATE SET n = n + excluded.n", (site, day, k, t, p, n))
+db.execute("DELETE FROM hits WHERE site = ? AND day < ?", (site, (datetime.date.today() - datetime.timedelta(days=400)).isoformat()))
+db.commit(); db.close()
+PYEOF
+  rm -f "${f}.lavoro"
 }
 
 forms_srv_install() {  # sul sito caricato: gestore, cartelle e configurazione del server web
@@ -12758,7 +12844,7 @@ forms_srv_config() {  # sul sito caricato: moduli e regole che il gestore legge 
   if forms_srv_astro; then own="$MODULI_USER"
   elif [[ "$d" != "${ROOT}/forms" ]]; then own="$( load_site "$CMS"; echo "$SITE_USER" )"; fi
   [[ -d "$d" ]] || return 0
-  site="$(d1 "SELECT site, hosts FROM sites WHERE site = ?" "$(jargs "$D")")" || return 1
+  site="$(d1 "SELECT site, hosts, hits FROM sites WHERE site = ?" "$(jargs "$D")")" || return 1
   forms="$(d1 "SELECT id, def FROM forms WHERE site = ?" "$(jargs "$D")")" || return 1
   if forms_srv_astro; then lang="${FORMS_LANG:-it}"
   else lang="$( load_site "$(forms_wp_site)"; ensure_wpcli >/dev/null 2>&1; wp_site eval 'echo get_locale();' 2>/dev/null || echo it_IT )"; fi   # lingua delle risposte e delle email
@@ -12767,7 +12853,7 @@ forms_srv_config() {  # sul sito caricato: moduli e regole che il gestore legge 
 import json, sys
 site, forms = json.loads(sys.argv[1]), json.loads(sys.argv[2])
 if not site: sys.exit(1)
-out = {"site": site[0]["site"], "hosts": site[0]["hosts"].split(), "lang": sys.argv[3], "forms": {}}
+out = {"site": site[0]["site"], "hosts": site[0]["hosts"].split(), "lang": sys.argv[3], "hits": bool(site[0].get("hits")), "forms": {}}
 for f in forms:
     d = json.loads(f["def"])
     out["forms"][f["id"]] = {k: d.get(k) for k in ("title", "success", "redirect", "copy", "fields", "honeypot", "time_field", "min_seconds")}
@@ -12900,6 +12986,10 @@ function mcdx_allowed($h, $hosts) { foreach ($hosts as $x) { if ($h === $x || su
 $cfg = json_decode((string) @file_get_contents($dir . '/config.json'), true);
 $IT = !is_array($cfg) || ($cfg['lang'] ?? 'it') === 'it';
 function t($it, $en) { global $IT; return $IT ? $it : $en; }
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET' && isset($_GET['js'])) {   // script del conteggio per le pagine
+    header('Content-Type: application/javascript; charset=utf-8'); header('Cache-Control: public, max-age=86400'); header_remove('X-Robots-Tag');
+    @readfile($dir . '/hit.js'); exit;
+}
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') { mcdx_out(['ok' => false, 'message' => t('Questo indirizzo riceve i moduli del sito.', 'This address receives the forms of the website.')], 405, $json); }
 if (!is_array($cfg)) { mcdx_out(['ok' => false, 'message' => t('Modulo non attivo.', 'Form not active.')], 404, $json); }
 if ((int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 65536) { mcdx_out(['ok' => false, 'message' => t('Messaggio troppo lungo.', 'Message too long.')], 413, $json); }
@@ -12908,6 +12998,19 @@ $from = mcdx_host($_SERVER['HTTP_ORIGIN'] ?? '') ?: mcdx_host($_SERVER['HTTP_REF
 if ($from !== '' && !mcdx_allowed($from, $hosts)) { mcdx_out(['ok' => false, 'message' => t('Provenienza non ammessa.', 'Origin not allowed.')], 403, $json); }
 // sito statico servito altrove (Cloudflare Pages…): il modulo arriva qui da un altro dominio
 if (!empty($_SERVER['HTTP_ORIGIN']) && $from !== '') { header('Access-Control-Allow-Origin: ' . $_SERVER['HTTP_ORIGIN']); header('Vary: Origin'); }
+// conteggio: una riga per clic o visita, senza indirizzo IP; mcdx la somma nei totali per giorno e la cancella
+if (isset($_GET['hit'])) {
+    http_response_code(204);
+    $k = (string) ($_POST['kind'] ?? '');
+    if (empty($cfg['hits']) || $from === '' || strtolower((string) ($_POST['_site'] ?? '')) !== $cfg['site']
+        || !in_array($k, ['tel', 'whatsapp', 'email', 'custom', 'view'], true)) { exit; }
+    $f = $dir . '/spool/hits.log';
+    if ((int) @filesize($f) > 5000000) { exit; }
+    $rec = ['ts' => time(), 'k' => $k, 't' => substr((string) ($_POST['target'] ?? ''), 0, 120), 'p' => substr((string) ($_POST['page'] ?? '/'), 0, 200),
+        'v' => ($_POST['dev'] ?? '') === 'm' ? 'm' : 'd', 'c' => substr(preg_replace('/[^A-Z]/', '', strtoupper((string) ($_SERVER['HTTP_CF_IPCOUNTRY'] ?? ''))), 0, 2)];
+    @file_put_contents($f, json_encode($rec, JSON_UNESCAPED_UNICODE) . "\n", FILE_APPEND | LOCK_EX);
+    exit;
+}
 $ref = (string) ($_SERVER['HTTP_REFERER'] ?? '');
 $back = ($ref !== '' && mcdx_allowed(mcdx_host($ref), $hosts)) ? $ref : '';
 // sito e modulo dai campi nascosti, oppure dall'indirizzo (?site=…&form=…) per i moduli scritti a mano
@@ -12997,8 +13100,11 @@ PHPEOF
 }
 
 forms_queue() {  # sul sito caricato (dal timer): allinea i moduli se il plugin li ha cambiati
-  [[ "${FORMS:-0}" == 1 ]] || return 0
-  if grep -q '^FORMS_BACKEND=server' "$FORMS_CONF" 2>/dev/null; then ( forms_load && forms_srv_flush ) || true; fi
+  if [[ "${FORMS:-0}" != 1 ]]; then   # solo il conteggio: le righe ricevute diventano totali
+    if [[ "${STATS:-0}" == 1 ]] && grep -q '^FORMS_BACKEND=server' "$FORMS_CONF" 2>/dev/null; then ( forms_load && forms_srv_refresh && forms_srv_hits ) || true; fi
+    return 0
+  fi
+  if grep -q '^FORMS_BACKEND=server' "$FORMS_CONF" 2>/dev/null; then ( forms_load && forms_srv_refresh && forms_srv_flush && forms_srv_hits ) || true; fi
   # contatori anti-spam (codici derivati dall'IP, non l'IP): servono solo per 10 minuti, poi via (privacy)
   find "$(forms_srv_root)/forms/rl" -type f -mmin +60 -delete 2>/dev/null || true
   [[ -z "${STATIC_SRC:-}" ]] || return 0   # siti Astro: i moduli arrivano dal progetto a ogni pubblicazione
@@ -14518,6 +14624,107 @@ cmd_static_search() {  # mcdx sites search <dominio> on|off
   static_publish "$D"
 }
 
+# ----------------------------------------------------------------- controllo privacy delle pagine
+# mcdx privacy-check <dominio> [--json]: cosa contattano le pagine pubblicate fuori dal sito (font, video, mappe,
+# script di terzi, statistiche). Siti statici: tutti i file della versione pubblicata; WordPress: le pagine della
+# sitemap (al massimo 25), lette dal server stesso. Nessun dato inviato fuori.
+cmd_privacy_check() {
+  [[ $# -ge 1 ]] || die "Uso: mcdx privacy-check <dominio> [--json]"
+  load_site "${1,,}"
+  local own src="" tmp=""; own="$(server_names)"
+  [[ -n "${CMS:-}" ]] && own+=" ${CMS}"
+  [[ -n "${CDN_HOST:-}" ]] && own+=" ${CDN_HOST}"
+  if [[ "$TYPE" == static ]]; then
+    src="$(readlink -f "$PUBLIC")"; [[ -f "${src}/index.html" ]] || die "${D}: nessuna versione pubblicata."
+  else
+    has_cert || die "${D}: serve HTTPS per leggere le pagine."
+    tmp="$(mktemp -d)"; src="$tmp"
+    local host="$D" urls u i=0; [[ "$WWW" == 1 ]] && host="www.${D}"
+    urls="$( { echo "https://${host}/"; curl -fsS -m 20 --resolve "${host}:443:127.0.0.1" "https://${host}/wp-sitemap.xml" 2>/dev/null \
+      | grep -o '<loc>[^<]*</loc>' | sed 's#</\?loc>##g' | head -5 | while read -r sm; do curl -fsS -m 20 --resolve "${host}:443:127.0.0.1" "$sm" 2>/dev/null | grep -o '<loc>[^<]*</loc>' | sed 's#</\?loc>##g'; done; } | awk '!v[$0]++' | head -25)"
+    while read -r u; do
+      [[ "$u" == "https://${host}/"* ]] || continue
+      i=$((i + 1)); curl -fsS -m 20 --resolve "${host}:443:127.0.0.1" -A "mcdx-privacy-check" "$u" -o "${tmp}/p${i}.html" 2>/dev/null || rm -f "${tmp}/p${i}.html"
+    done <<<"$urls"
+  fi
+  python3 - "$src" "$own" "$D" "$MCDX_JSON" <<'PYEOF'
+import json, os, re, sys
+from collections import defaultdict
+root, own, site, js = sys.argv[1], sys.argv[2].split(), sys.argv[3], sys.argv[4] == "1"
+# host → (servizio, livello): consenso = serve il consenso (banner); informativa = da citare nella privacy (l'IP arriva a un terzo)
+NOTI = [
+    (r"(^|\.)(google-analytics\.com|googletagmanager\.com|analytics\.google\.com)$", "Google Analytics / Tag Manager", "consenso"),
+    (r"(^|\.)(doubleclick\.net|googlesyndication\.com|googleadservices\.com)$", "Pubblicità Google", "consenso"),
+    (r"(^|\.)(connect\.facebook\.net|facebook\.com|fbcdn\.net)$", "Facebook / Meta", "consenso"),
+    (r"(^|\.)(hotjar\.com|hotjar\.io|clarity\.ms|mouseflow\.com)$", "Registrazione delle visite", "consenso"),
+    (r"(^|\.)(youtube\.com|ytimg\.com|googlevideo\.com)$", "YouTube", "consenso"),
+    (r"(^|\.)youtube-nocookie\.com$", "YouTube (senza cookie)", "informativa"),
+    (r"(^|\.)(vimeo\.com|vimeocdn\.com)$", "Vimeo", "informativa"),
+    (r"(^|\.)(fonts\.googleapis\.com|fonts\.gstatic\.com)$", "Font di Google", "informativa"),
+    (r"(^|\.)(maps\.googleapis\.com|maps\.gstatic\.com)$", "Google Maps", "consenso"),
+    (r"(^|\.)(google\.com|gstatic\.com|recaptcha\.net)$", "Google (reCAPTCHA, mappe…)", "consenso"),
+    (r"(^|\.)(instagram\.com|cdninstagram\.com)$", "Instagram", "consenso"),
+    (r"(^|\.)(twitter\.com|x\.com|twimg\.com)$", "X / Twitter", "consenso"),
+    (r"(^|\.)(linkedin\.com|licdn\.com)$", "LinkedIn", "consenso"),
+    (r"(^|\.)(tiktok\.com|tiktokcdn\.com)$", "TikTok", "consenso"),
+    (r"(^|\.)(gravatar\.com|wp\.com)$", "Gravatar / WordPress.com", "informativa"),
+    (r"(^|\.)(cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com|unpkg\.com|code\.jquery\.com|stackpath\.bootstrapcdn\.com|use\.fontawesome\.com|kit\.fontawesome\.com)$", "CDN di librerie", "informativa"),
+    (r"(^|\.)(js\.stripe\.com|stripe\.com)$", "Stripe", "informativa"),
+    (r"(^|\.)(paypal\.com|paypalobjects\.com)$", "PayPal", "informativa"),
+    (r"(^|\.)(iubenda\.com|cookiebot\.com|cookielaw\.org|onetrust\.com)$", "Banner cookie di terzi", "informativa"),
+    (r"(^|\.)(challenges\.cloudflare\.com)$", "Cloudflare Turnstile", "informativa"),
+]
+INLINE = [(r"gtag\(|googletagmanager|google-analytics", "Google Analytics / Tag Manager", "consenso"), (r"fbq\(", "Facebook / Meta", "consenso"),
+          (r"hotjar|clarity\.ms", "Registrazione delle visite", "consenso"), (r"_paq\.push", "Matomo", "informativa")]
+ATTR = re.compile(r"<(script|link|iframe|img|source|video|audio|embed|object)\b[^>]*?\s(src|href|data)=[\"']([^\"']+)[\"']", re.I)
+CSSURL = re.compile(r"(?:url\(\s*[\"']?|@import\s+[\"'])(https?:)?//([^/\"')\s]+)", re.I)
+SCRIPT = re.compile(r"<script\b[^>]*>(.*?)</script>", re.I | re.S)
+def ownh(h): return any(h == x or h.endswith("." + x) for x in own)
+found = defaultdict(lambda: {"kinds": set(), "pages": set()}); inline = defaultdict(set); npages = 0
+for d, _, files in os.walk(root):
+    if "/pagefind" in d.replace(os.sep, "/"): continue
+    for f in files:
+        if not f.endswith((".html", ".css")): continue
+        fp = os.path.join(d, f); rel = "/" + os.path.relpath(fp, root).replace(os.sep, "/")
+        try: t = open(fp, encoding="utf-8", errors="replace").read()
+        except OSError: continue
+        if f.endswith(".html"): npages += 1
+        for tag, attr, url in ATTR.findall(t):
+            if tag.lower() == "link" and not re.search(r"rel=[\"']?(stylesheet|preload|preconnect|dns-prefetch|modulepreload|icon)", t[t.rfind("<", 0, t.find(url)):t.find(url) + len(url) + 200], re.I): continue
+            m = re.match(r"^(?:https?:)?//([^/:?#]+)", url.strip())
+            if not m: continue
+            h = m.group(1).lower()
+            if ownh(h): continue
+            found[h]["kinds"].add(tag.lower()); found[h]["pages"].add(rel)
+        for _, h in CSSURL.findall(t):
+            h = h.lower().split(":")[0]
+            if not ownh(h): found[h]["kinds"].add("css"); found[h]["pages"].add(rel)
+        if f.endswith(".html"):
+            for sc in SCRIPT.findall(t):
+                for rx, name, lv in INLINE:
+                    if re.search(rx, sc, re.I): inline[(name, lv)].add(rel)
+servizi = []
+for h, x in found.items():
+    name, lv = next(((n, l) for rx, n, l in NOTI if re.search(rx, h)), (h, "informativa"))
+    servizi.append({"host": h, "service": name, "level": lv, "kinds": sorted(x["kinds"]), "pages": len(x["pages"]), "example": sorted(x["pages"])[0]})
+for (name, lv), pg in inline.items():
+    if not any(s["service"] == name for s in servizi):
+        servizi.append({"host": None, "service": name, "level": lv, "kinds": ["script"], "pages": len(pg), "example": sorted(pg)[0]})
+servizi.sort(key=lambda s: (s["level"] != "consenso", -s["pages"], s["service"]))
+esito = "pulito" if not servizi else ("consenso" if any(s["level"] == "consenso" for s in servizi) else "informativa")
+if js:
+    print(json.dumps({"format": 1, "domain": site, "pages": npages, "result": esito, "services": servizi}, ensure_ascii=False)); sys.exit(0)
+print("%s — %d pagine controllate" % (site, npages))
+if not servizi: print("  Nessun servizio esterno: le pagine non contattano nessuno fuori dal sito."); sys.exit(0)
+for s in servizi:
+    print("  %-11s %-32s %-30s %d pagine (es. %s)" % ("CONSENSO" if s["level"] == "consenso" else "informativa", s["service"][:32], (s["host"] or "script nella pagina")[:30], s["pages"], s["example"]))
+print("\n  CONSENSO: senza il consenso del visitatore non va caricato (banner, o sostituirlo: font locali, video con anteprima).")
+print("  informativa: va indicato nella privacy (l'indirizzo IP del visitatore arriva a quel servizio).")
+PYEOF
+  [[ -n "$tmp" ]] && rm -rf "$tmp"
+  return 0
+}
+
 # ----------------------------------------------------------------- conteggio delle interazioni
 # Clic su telefono, WhatsApp, email (e su elementi con data-mcdx-hit="nome") e moduli inviati:
 # solo totali per giorno e pagina nel database D1 dei moduli. Nessun cookie, nessun indirizzo IP,
@@ -14570,8 +14777,10 @@ cmd_stats() {  # mcdx stats <dominio> on|off | [--days N] [--csv file]
           "$(python3 -c 'import json,sys; print(json.dumps([sys.argv[1], sys.argv[2], int(sys.argv[3])]))' "$D" "$(forms_hosts)" "$(date +%s)")" >/dev/null \
           || die "Database dei moduli non raggiungibile (mcdx forms setup)."
         STATS_ENDPOINT="$(forms_routes on)"
+        if forms_srv; then forms_srv_install >/dev/null; fi   # il gestore sul server riceve anche i conteggi
       else
         d1 "UPDATE sites SET hits = 1 WHERE site = ?" "$(jargs "$D")" >/dev/null || die "Database dei moduli non raggiungibile."
+        if forms_srv; then forms_srv_config; fi
       fi
       STATS=1; save_site
       ep="$(stats_endpoint)"
@@ -14599,7 +14808,9 @@ cmd_stats() {  # mcdx stats <dominio> on|off | [--days N] [--csv file]
       else
         d1 "DELETE FROM sites WHERE site = ?" "$(jargs "$D")" >/dev/null || true
         forms_routes off
+        if forms_srv; then forms_srv_remove; fi
       fi
+      if forms_srv && [[ "${FORMS:-0}" == 1 ]]; then forms_srv_config; fi
       d1 "DELETE FROM hits WHERE site = ?" "$(jargs "$D")" >/dev/null || true
       STATS=0; STATS_ENDPOINT=""; save_site
       if [[ "$TYPE" == static ]]; then static_publish "$D"
@@ -14620,22 +14831,54 @@ cmd_stats() {  # mcdx stats <dominio> on|off | [--days N] [--csv file]
         shift
       done
       [[ "$days" =~ ^[0-9]+$ && "$days" -ge 1 ]] || die "--days: numero di giorni."
+      if [[ "$MCDX_JSON" == 1 && "${STATS:-0}" != 1 ]]; then printf '{"format":1,"domain":%s,"enabled":false}\n' "$(json_str "$D")"; return 0; fi
       [[ "${STATS:-0}" == 1 ]] || die "${D}: conteggio non attivo (mcdx stats ${D} on)."
       local since rows
       since="$(TZ="$TIMEZONE" date -d "-$(( days - 1 )) days" +%F)"
       rows="$(d1 "SELECT day, kind, target, page, n FROM hits WHERE site = ? AND day >= ? ORDER BY day" "$(jargs "$D" "$since")")" || die "Database non raggiungibile."
-      python3 - "$rows" "$D" "$days" "$csv" <<'PY'
+      python3 - "$rows" "$D" "$days" "$csv" "$MCDX_JSON" "$since" <<'PY'
 import csv, json, sys
 from collections import defaultdict
 rows, d, days, out = json.loads(sys.argv[1]), sys.argv[2], int(sys.argv[3]), sys.argv[4]
-names = {"tel": "Telefono", "whatsapp": "WhatsApp", "email": "Email", "form": "Modulo inviato", "custom": "Altro"}
+names = {"tel": "Telefono", "whatsapp": "WhatsApp", "email": "Email", "form": "Modulo inviato", "custom": "Altro", "view": "Visita"}
+if sys.argv[5] == "1":   # per il pannello e i resoconti
+    def top(dic, n=15): return [{"name": k, "n": v} for k, v in sorted(dic.items(), key=lambda x: -x[1])[:n]]
+    views_day, pages, refs, devs, countries = defaultdict(int), defaultdict(int), defaultdict(int), defaultdict(int), defaultdict(int)
+    inter_day, kinds, targets, ipages = defaultdict(int), defaultdict(int), defaultdict(int), defaultdict(int)
+    for r in rows:
+        k, n = r["kind"], r["n"]
+        if k == "view":
+            views_day[r["day"]] += n; pages[r["page"]] += n; refs[r["target"] or "(diretto o interno)"] += n
+        elif k == "vmeta":
+            dv, _, c = r["target"].partition("|"); devs["telefono" if dv == "m" else "computer"] += n; countries[c or "?"] += n
+        else:
+            inter_day[r["day"]] += n; kinds[k] += n; ipages[r["page"]] += n
+            if r["target"]: targets[k + ":" + r["target"]] += n
+    print(json.dumps({"format": 1, "domain": d, "enabled": True, "days": days, "since": sys.argv[6],
+        "views": {"total": sum(views_day.values()), "by_day": [{"day": k, "n": v} for k, v in sorted(views_day.items())],
+                  "pages": top(pages), "referrers": top(refs), "devices": top(devs), "countries": top(countries)},
+        "interactions": {"total": sum(kinds.values()), "by_day": [{"day": k, "n": v} for k, v in sorted(inter_day.items())],
+                         "kinds": [{"kind": k, "name": names.get(k, k), "n": v} for k, v in sorted(kinds.items(), key=lambda x: -x[1])],
+                         "targets": top(targets), "pages": top(ipages)}}, ensure_ascii=False))
+    sys.exit(0)
 if out:
     f = sys.stdout if out == "-" else open(out, "w", newline="", encoding="utf-8-sig")
     w = csv.writer(f, delimiter=";"); w.writerow(["giorno", "tipo", "destinazione", "pagina", "numero"])
     for r in rows: w.writerow([r["day"], names.get(r["kind"], r["kind"]), r["target"], r["page"], r["n"]])
     if out != "-": print("%d righe in %s" % (len(rows), out), file=sys.stderr)
     sys.exit(0)
-print("%s — interazioni degli ultimi %d giorni" % (d, days))
+print("%s — ultimi %d giorni" % (d, days))
+views = [r for r in rows if r["kind"] == "view"]
+if views:
+    vp = defaultdict(int); vr = defaultdict(int)
+    for r in views: vp[r["page"]] += r["n"]; vr[r["target"] or "(diretto o interno)"] += r["n"]
+    print("  visite: %d" % sum(vp.values()))
+    for p, n in sorted(vp.items(), key=lambda x: -x[1])[:5]: print("    %-40s %6d" % (p[:40], n))
+    print("  provenienza:")
+    for p, n in sorted(vr.items(), key=lambda x: -x[1])[:5]: print("    %-40s %6d" % (p[:40], n))
+    print()
+rows = [r for r in rows if r["kind"] not in ("view", "vmeta")]
+print("  interazioni:")
 if not rows:
     print("  nessuna"); sys.exit(0)
 tot = defaultdict(int); kinds = defaultdict(int); pages = defaultdict(int); byday = defaultdict(int)
@@ -15316,6 +15559,7 @@ case "$cmd" in
   sleep) cmd_sleep "$@" ;;
   app)   cmd_app "$@" ;;
   stats) cmd_stats "$@" ;;
+  privacy-check) cmd_privacy_check "$@" ;;
   php)     cmd_php     "$@" ;;
   clone)   cmd_clone   "$@" ;;
   import)  cmd_import  "$@" ;;
@@ -15363,13 +15607,15 @@ json_legge() {
   case "$1" in
     list|info|wp-check|status) return 0 ;;
     archive|archivio) [[ "${2:-list}" == list ]] ;;
+    stats) [[ $# -ge 2 && "${3:-}" != on && "${3:-}" != off ]] ;;
+    privacy-check) return 0 ;;
     redirect) [[ "${2:-}" == domains || ( $# -ge 2 && "${3:-list}" == list && "${2:-}" != domain && "${2:-}" != sync ) ]] ;;
     snap) [[ "${2:-}" == list || ( "${2:-}" == auto && "${3:-}" != --due && "${4:-status}" == status ) ]] ;;
     backup) [[ "${2:-}" == list || "${2:-}" == status ]] ;;
     access|mail-stop) [[ "${3:-status}" == status ]] ;;
     sleep) [[ $# -eq 1 || "${3:-status}" == status ]] ;;
     email|mail|monitor) [[ "${2:-status}" == status ]] ;;
-    sites|sg) [[ ( "${2:-}" == online && $# -eq 3 ) || ( "${2:-}" == shop && "${4:-}" == check ) ]] ;;
+    sites|sg) [[ ( "${2:-}" == online && $# -eq 3 ) || ( "${2:-}" == shop && "${4:-}" == check ) || ( "${2:-}" == stats && $# -ge 3 && "${4:-}" != on && "${4:-}" != off ) ]] ;;
     forms) [[ $# -ge 2 && "${2:-}" != setup && ( "${3:-status}" == status || "${3:-}" == messages ) ]] ;;
     *) return 1 ;;
   esac
