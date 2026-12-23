@@ -1008,11 +1008,22 @@ Text Domain: %s
 .mcdx-ha-sottomenu:hover > .mcdx-sottomenu, .mcdx-ha-sottomenu:focus-within > .mcdx-sottomenu { display: flex; }
 .mcdx-sottomenu a { display: block; padding: .45rem 1rem; color: inherit !important; white-space: nowrap; text-decoration: none; }
 .mcdx-sottomenu a:hover, .mcdx-sottomenu a[aria-current] { background: rgba(0,0,0,.05); }
+.mcdx-sotto-apri { display: none; }
 @media (max-width: 720px) {
   .mcdx-sottomenu, .mcdx-sottomenu .mcdx-sottomenu { position: static; display: flex; min-width: 0; padding: 0 0 0 1rem; background: none; color: inherit;
     border: 0; box-shadow: none; }
   .mcdx-sottomenu a { color: inherit !important; white-space: normal; }
   .mcdx-ha-sottomenu > a::after { display: none; }
+  /* a tendina: la voce resta un link, il pulsante a destra apre e chiude il sottomenu */
+  .mcdx-js .mcdx-ha-sottomenu { display: flex; flex-wrap: wrap; align-items: stretch; }
+  .mcdx-js .mcdx-ha-sottomenu > a { flex: 1 1 0; min-width: 0; }
+  .mcdx-js .mcdx-ha-sottomenu > .mcdx-sottomenu { flex-basis: 100%%; }
+  .mcdx-js .mcdx-ha-sottomenu:not(.sotto-aperto) > .mcdx-sottomenu { display: none; }
+  .mcdx-js .mcdx-sotto-apri { display: grid; place-items: center; flex: 0 0 44px; min-height: 44px; padding: 0; border: 0; background: none;
+    color: inherit; cursor: pointer; border-top: var(--bordo-sottile, 0); }
+  .mcdx-sotto-apri::before { content: ""; width: .5em; height: .5em; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
+    transform: translateY(-.15em) rotate(45deg); transition: transform .2s; }
+  .sotto-aperto > .mcdx-sotto-apri::before { transform: translateY(.15em) rotate(-135deg); }
 }
 /* menu sul telefono aggiunto da MCDX quando il template non ne ha uno (testata .mcdx-menu-auto) */
 .mcdx-menu-auto .mcdx-menu-apri { display: none; width: 44px; height: 44px; place-items: center; padding: 0; margin-left: auto; border: 0;
@@ -1621,7 +1632,9 @@ function mcdx_menu($attrs) {
         $qui_v = trailingslashit($v->url) === $qui;
         $out = '<li' . $c($li) . '><a' . $c($a . ($att && $liv === 0 ? ' active' : '')) . ($qui_v ? ' aria-current="page"' : '')
              . ($sotto ? ' aria-haspopup="true"' : '') . ' href="' . esc_url($v->url) . '"' . mcdx_menu_link($v) . '>' . esc_html($v->title) . '</a>'
-             . ($sotto ? '<ul class="mcdx-sottomenu">' . $h . '</ul>' : '') . '</li>';
+             // sul telefono il sottomenu è chiuso: si apre con il pulsante accanto alla voce (la voce resta un link)
+             . ($sotto ? '<button type="button" class="mcdx-sotto-apri" aria-expanded="false" aria-label="' . esc_attr(__('Sottomenu', 'mcdx') . ': ' . $v->title) . '"></button>'
+                       . '<ul class="mcdx-sottomenu">' . $h . '</ul>' : '') . '</li>';
         return [$out, $att];
     };
     $out = '<ul' . $c($attrs['ul'] ?? '') . '>';
@@ -1864,6 +1877,12 @@ add_action('wp_head', function () {
            . ($i['sizes'] ? ' sizes="' . esc_attr($i['sizes']) . '"' : '') . ">\n";
     }
 }, 5);
+// sottomenu a tendina sul telefono: la classe mcdx-js chiude i sottomenu solo se lo script c'è (senza, restano aperti)
+add_action('wp_head', function () { echo '<script>document.documentElement.classList.add("mcdx-js")</script>'; }, 1);
+add_action('wp_footer', function () {
+    echo '<script>document.addEventListener("click",function(e){var b=e.target.closest(".mcdx-sotto-apri");if(!b)return;'
+       . 'var li=b.parentNode,a=li.classList.toggle("sotto-aperto");b.setAttribute("aria-expanded",a?"true":"false")});</script>';
+});
 add_action('wp_head', function () { $c = mcdx_css_stili(); if ($c) echo '<style id="mcdx-stili">' . $c . '</style>'; }, 99);
 add_filter('block_editor_settings_all', function ($s) {
     $c = mcdx_css_stili();
