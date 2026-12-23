@@ -78,6 +78,7 @@ Sostituisci `<dominio>` con il tuo sito. Tutte le opzioni: `mcdx help` e `mcdx s
 | `mcdx snap <dominio> [nota]` | istantanea di file e database |
 | `mcdx snap list <dominio>` · `snap restore <dominio> last` | elenco / ritorno all'ultima istantanea |
 | `mcdx snap clone <dominio> <id|last> <nuovo-dominio>` | un nuovo sito da un'istantanea (es. per provare gli aggiornamenti sulla copia di ieri) |
+| `mcdx snap preview <cms> <id|last>` · `snap zip <cms> <id|last>` | la copia pubblica di quell'istantanea su un sottodominio di anteprime (elenco con le note in home) / in uno zip |
 | `mcdx snap auto <dominio> 1h [--remote]` | istantanee automatiche (10m, 30m, 1h, 6h) solo quando qualcosa cambia; `--remote` anche nel bucket; `off` |
 | `mcdx cache <dominio> local on\|off\|purge` | cache delle pagine sul server |
 

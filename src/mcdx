@@ -3388,6 +3388,14 @@ snap_create() {  # $1 = nota, $2 = "noprune" per non eliminare le vecchie
       || { rm -rf "$dir"; die "Dump del database non riuscito."; }
   fi
   printf '%s\n' "$note" > "${dir}/nota"
+  # CMS di un sito statico: anche la copia pubblica di quel momento (collegamenti fisici: quasi niente spazio),
+  # per le anteprime e lo zip dall'istantanea
+  if [[ -n "${STATIC_SITE:-}" ]]; then
+    local pub_stat; pub_stat="$(readlink -f "/var/www/${STATIC_SITE}/public" 2>/dev/null || true)"
+    if [[ -n "$pub_stat" && -f "${pub_stat}/index.html" ]]; then
+      cp -al "$pub_stat" "${dir}/static" 2>/dev/null && printf '%s\n' "$STATIC_SITE" > "${dir}/static-site" || rm -rf "${dir}/static"
+    fi
+  fi
   chmod 700 "$dir"
   [[ "${2:-}" == noprune ]] || snap_prune ""
   local real; real="$(du -sh ${prev:+"$prev"} "$dir" 2>/dev/null | tail -1 | cut -f1)"
@@ -3521,6 +3529,117 @@ snapauto_due() {  # dal timer
   return 0
 }
 
+# ----------------------------------------------------------------- anteprime e zip da un'istantanea
+# mcdx snap preview <cms> <id|last> [--host H] | --remove <id>: la copia pubblica di quell'istantanea su un sottodominio
+# di anteprime (es. anteprime-studio.mycoding.eu/<id>/), con l'elenco delle anteprime e le note nella pagina principale.
+# Servite dal server, fuori dai motori di ricerca. mcdx snap zip <cms> <id|last> [file.zip]: la stessa copia in uno zip.
+SNAPPREV_DIR="${CONF_DIR}/snap-preview"
+
+snapprev_host_default() {  # $1 sito statico → host delle anteprime
+  local d="$1" primo resto
+  primo="${d%%.*}"; resto="${d#*.}"
+  if [[ "$resto" == *.* ]]; then echo "anteprime-${primo}.${resto}"; else echo "anteprime.${d}"; fi
+}
+
+snapprev_index() {  # $1 cartella pubblica delle anteprime, $2 sito statico: pagina con l'elenco
+  python3 - "$1" "$2" <<'PYEOF'
+import html, os, sys
+pub, sito = sys.argv[1], sys.argv[2]
+voci = []
+for d in sorted(os.listdir(pub), reverse=True):
+    p = os.path.join(pub, d)
+    if not (os.path.isdir(p) and len(d) == 15 and d[8] == "-"): continue
+    nota = open(os.path.join(p, ".nota"), encoding="utf-8").read().strip() if os.path.exists(os.path.join(p, ".nota")) else ""
+    quando = "%s/%s/%s %s:%s" % (d[6:8], d[4:6], d[0:4], d[9:11], d[11:13])
+    voci.append('<li><a href="/%s/">%s</a>%s</li>' % (d, quando, (" <span>" + html.escape(nota) + "</span>") if nota else ""))
+open(os.path.join(pub, "index.html"), "w", encoding="utf-8").write("""<!doctype html><html lang="it"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Anteprime · %s</title>
+<style>body{font:16px/1.5 system-ui,sans-serif;max-width:42rem;margin:3rem auto;padding:0 1.25rem;color:#1c1917;background:#fafaf9}
+h1{font-weight:500;font-size:1.6rem;margin:0 0 .25rem}p{color:#57534e;margin:0 0 2rem}ul{list-style:none;padding:0;margin:0}
+li{padding:.8rem 0;border-top:1px solid #e7e5e4}a{color:inherit;font-weight:500}span{color:#57534e;margin-left:.6rem}</style></head>
+<body><h1>Anteprime di %s</h1><p>Versioni del sito salvate durante il lavoro, dalla più recente.</p><ul>%s</ul></body></html>
+""" % (html.escape(sito), html.escape(sito), "".join(voci) or "<li>Nessuna anteprima.</li>"))
+PYEOF
+}
+
+snap_preview() {  # sul CMS caricato: $1 id|last|--remove, $2…
+  local cms="$D" host="" rimuovi="" id dir sito
+  if [[ "${1:-}" == --remove ]]; then rimuovi="${2:-}"; [[ "$rimuovi" =~ ^[0-9]{8}-[0-9]{6}$ ]] || die "Uso: mcdx snap preview ${D} --remove <id>"
+  else
+    dir="$(snap_resolve "${1:-last}")"; id="$(basename "$dir")"; shift || true
+    [[ "${1:-}" == --host ]] && host="${2,,}"
+    [[ -d "${dir}/static" ]] || die "L'istantanea ${id} non ha la copia pubblica (solo le istantanee di un CMS con sito statico, fatte da questa versione di mcdx in poi)."
+  fi
+  sito="${STATIC_SITE:-$(cat "${dir:-/nonexistent}/static-site" 2>/dev/null || true)}"
+  [[ -n "$sito" ]] || die "${D} non ha una copia statica."
+  mkdir -p "$SNAPPREV_DIR"; chmod 700 "$SNAPPREV_DIR"
+  [[ -z "$host" && -f "${SNAPPREV_DIR}/${cms}" ]] && host="$(cat "${SNAPPREV_DIR}/${cms}")"
+  [[ -n "$host" ]] || host="$(snapprev_host_default "$sito")"
+  validate_domain "$host"
+  if [[ -n "$rimuovi" ]]; then
+    [[ -f "${SITES_DIR}/${host}.conf" ]] || die "Nessuna anteprima per ${cms}."
+    load_site "$host"; rm -rf "${PUBLIC:?}/${rimuovi}"; snapprev_index "$PUBLIC" "$sito"
+    log "Anteprima ${rimuovi} tolta da https://${host}/"; return 0
+  fi
+  if [[ ! -f "${SITES_DIR}/${host}.conf" ]]; then
+    log "Sito delle anteprime ${host}"
+    ( cmd_create "$host" --static --no-www ) >/dev/null || die "${host} non creato: il nome deve puntare al server (o essere su Cloudflare)."
+    load_site "$host"; NOINDEX=1; TAG=sviluppo; save_site; write_vhost active; reload_web
+  fi
+  printf '%s\n' "$host" > "${SNAPPREV_DIR}/${cms}"
+  load_site "$host"
+  [[ "$TYPE" == static && -z "${CMS:-}" ]] || die "${host} esiste già e non è un sito di anteprime."
+  local dest="${PUBLIC}/${id}" nota
+  nota="$(head -1 "${dir}/nota" 2>/dev/null || true)"
+  log "Anteprima dell'istantanea ${id}"
+  rm -rf "${dest}.tmp"; cp -a "${dir}/static" "${dest}.tmp"
+  # gli indirizzi del sito diventano quelli dell'anteprima
+  python3 - "${dest}.tmp" "https://${sito}" "https://${host}/${id}" <<'PYEOF'
+import os, re, sys
+out, da, a = sys.argv[1], sys.argv[2].rstrip("/"), sys.argv[3]
+h = re.escape(re.sub(r"^https?://", "", da))
+pat = re.compile(r"https?://(?:www\.)?" + h + r"(?![\w.-])")
+pat_j = re.compile(r"https?:\\/\\/(?:www\.)?" + h + r"(?![\w.-])")
+a_j = a.replace("/", "\\/")
+for root, _, files in os.walk(out):
+    for f in files:
+        if not f.endswith((".html", ".htm", ".css", ".js", ".json", ".xml", ".txt", ".webmanifest")): continue
+        p = os.path.join(root, f)
+        try: t = open(p, encoding="utf-8").read()
+        except (UnicodeDecodeError, OSError): continue
+        n = pat_j.sub(lambda m: a_j, pat.sub(lambda m: a, t))
+        # anteprima: mai indicizzata
+        if f.endswith((".html", ".htm")) and "noindex" not in n[:4000]:
+            n = re.sub(r"<head([^>]*)>", r'<head\1><meta name="robots" content="noindex,nofollow">', n, count=1)
+        if n != t:
+            os.remove(p)   # collegamento fisico con l'istantanea: si riscrive un file nuovo, l'istantanea resta intatta
+            open(p, "w", encoding="utf-8").write(n)
+PYEOF
+  [[ -n "$nota" ]] && printf '%s\n' "$nota" > "${dest}.tmp/.nota"
+  rm -rf "$dest"; mv "${dest}.tmp" "$dest"
+  chown -R "${SITE_USER}:www-data" "$dest" 2>/dev/null || true
+  snapprev_index "$PUBLIC" "$sito"
+  log "Anteprima: https://${host}/${id}/ (elenco: https://${host}/)"
+}
+
+snap_zip() {  # sul CMS caricato: $1 id|last, $2 file
+  local dir id out
+  dir="$(snap_resolve "${1:-last}")"; id="$(basename "$dir")"
+  [[ -d "${dir}/static" ]] || die "L'istantanea ${id} non ha la copia pubblica."
+  out="${2:-${ARCHIVE_DIR}/${D}-${id}-statico.zip}"
+  [[ -n "${2:-}" ]] || { mkdir -p "$ARCHIVE_DIR"; chmod 700 "$ARCHIVE_DIR"; }
+  ( cd "${dir}/static" && python3 -c '
+import os, sys, zipfile
+with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as z:
+    for r, ds, fs in os.walk("."):
+        ds.sort()
+        for f in sorted(fs):
+            p = os.path.join(r, f)
+            if not os.path.islink(p): z.write(p, os.path.relpath(p, "."))
+' "$out" ) || die "Zip non creato."
+  log "Zip dell'istantanea ${id}: ${out} ($(du -h "$out" | cut -f1))"
+}
+
 snap_resolve() {  # $1 = id o "last" → percorso
   local x="$1" dir
   if [[ "$x" == last ]]; then dir="$(snap_list_dirs | tail -1)"; else dir="${SNAP_BASE}/${D}/${x}"; fi
@@ -3564,14 +3683,16 @@ snap_list_json() {  # istantanee del sito caricato: locali (con spazio occupato)
     local size path
     # du in ordine: per ogni istantanea conta solo i file nuovi rispetto alle precedenti (collegamenti fisici)
     while IFS=$'\t' read -r size path; do
-      printf '%s\t%s\t%s\n' "$(basename "$path")" "$size" "$(head -1 "${path}/nota" 2>/dev/null)"
+      printf '%s\t%s\t%s\t%s\n' "$(basename "$path")" "$size" "$(head -1 "${path}/nota" 2>/dev/null)" "$([[ -d "${path}/static" ]] && echo 1 || echo 0)"
     done < <(du -sb "${dirs[@]}" 2>/dev/null) > "$tsv"
   fi
   if ( bk_select ) >/dev/null 2>&1; then
     dest="$( ( bk_select >/dev/null 2>&1; printf '%s' "${BK_CUR:-}" ) )"
     remote="$( ( bk_select >/dev/null 2>&1; restic snapshots --tag "snap,site:${D}" --json 2>/dev/null ) || echo '[]')"
   fi
-  printf '%s' "$remote" | SITE="$D" DEST="$dest" VER="$MCDX_VERSION" AUTO="$(snapauto_json)" python3 -c '
+  local ph=""; [[ -f "${SNAPPREV_DIR}/${D}" ]] && ph="$(cat "${SNAPPREV_DIR}/${D}")"
+  local pids=""; [[ -n "$ph" && -f "${SITES_DIR}/${ph}.conf" ]] && pids="$( load_site "$ph" >/dev/null 2>&1 && find "$PUBLIC" -mindepth 1 -maxdepth 1 -type d -regextype posix-extended -regex '.*/[0-9]{8}-[0-9]{6}' -printf '%f\n' 2>/dev/null | sort | paste -sd, - )"
+  printf '%s' "$remote" | SITE="$D" DEST="$dest" VER="$MCDX_VERSION" AUTO="$(snapauto_json)" PH="$ph" PIDS="$pids" python3 -c '
 import json, os, sys
 loc = []
 for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
@@ -3579,12 +3700,13 @@ for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
     if len(p) < 2: continue
     i = p[0]
     t = "%s-%s-%s %s:%s:%s" % (i[0:4], i[4:6], i[6:8], i[9:11], i[11:13], i[13:15]) if len(i) >= 15 else None
-    loc.append({"id": i, "time": t, "bytes": int(p[1]) if p[1].isdigit() else None, "note": p[2] if len(p) > 2 else ""})
+    loc.append({"id": i, "time": t, "bytes": int(p[1]) if p[1].isdigit() else None, "note": p[2] if len(p) > 2 else "", "static": len(p) > 3 and p[3] == "1"})
 try: rem = json.load(sys.stdin) or []
 except Exception: rem = []
 rem = [{"id": x["short_id"], "time": x["time"][:19].replace("T", " "),
         "note": next((t[5:] for t in x.get("tags", []) if t.startswith("nota:")), "")} for x in sorted(rem, key=lambda x: x["time"])]
 print(json.dumps({"format": 1, "mcdx": os.environ["VER"], "domain": os.environ["SITE"], "auto": json.loads(os.environ["AUTO"]), "local": loc,
+                  "previews": {"host": os.environ["PH"] or None, "ids": [x for x in os.environ["PIDS"].split(",") if x]},
                   "remote": {"destination": os.environ["DEST"] or None, "snapshots": rem}}, ensure_ascii=False))
 ' "$tsv"
   rm -f "$tsv"
@@ -3664,6 +3786,12 @@ cmd_snap_restore() {
 cmd_snap() {
   [[ $# -ge 1 ]] || die "Uso: mcdx snap <dominio> [nota] | snap list|restore|delete <dominio> ..."
   case "$1" in
+    preview) # mcdx snap preview <cms> <id|last> [--host H] | --remove <id>
+      [[ $# -ge 3 ]] || die "Uso: mcdx snap preview <dominio> <id|last> [--host anteprime.dominio.it] | --remove <id>"
+      load_site "$2"; shift 2; snap_preview "$@" ;;
+    zip)     # mcdx snap zip <cms> <id|last> [file.zip]
+      [[ $# -ge 3 ]] || die "Uso: mcdx snap zip <dominio> <id|last> [file.zip]"
+      load_site "$2"; snap_zip "$3" "${4:-}" ;;
     clone)   # mcdx snap clone <dominio> <id|last> <nuovo-dominio> [opzioni di mcdx clone]: un nuovo sito da un'istantanea
       [[ $# -ge 4 ]] || die "Uso: mcdx snap clone <dominio> <id|last> <nuovo-dominio> [--as-cms] [--no-auth] [--php X.Y]"
       local sorg="$2" id="$3" nuovo="$4"; shift 4
