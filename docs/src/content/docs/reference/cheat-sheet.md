@@ -56,6 +56,7 @@ Replace `<domain>` with your site. Every option: `mcdx help` and `mcdx sites` on
 | `mcdx suspend <domain> --maintenance` | «under maintenance» page until `mcdx resume` |
 | `mcdx status [--json]` | server status: services, memory, disks, system updates, certificates expiring |
 | `mcdx delete <domain> --later 24h` | suspend now, delete later; `--cancel` to undo |
+| `mcdx archive list` · `archive restore <file>` | deleted sites kept in archives / one back as it was, same address |
 | `mcdx www <domain> on\|off` | add or remove `www.<domain>` |
 | `mcdx ssl <domain>` | retry the HTTPS certificate |
 | `mcdx php <domain> <version> [--snap]` | change PHP version (`--snap`: snapshot first) |
@@ -71,6 +72,7 @@ Replace `<domain>` with your site. Every option: `mcdx help` and `mcdx sites` on
 | `mcdx wp-update <domain> \| --all` | backup, then core, plugins, themes, translations |
 | `mcdx wp-autoupdate <domain> \| --all on\|off` | automatic core security updates |
 | `mcdx wp-lock <domain> on\|off\|status` | lock WordPress files |
+| `mcdx wp-lock <domain> off --for 1h` | unlock for a while, then they lock again by themselves |
 | `mcdx wp-password <domain> [user]` | new password for a user |
 | `mcdx wp <domain> <wp-cli command>` | any WP-CLI command |
 | `mcdx wpcron <domain> on\|off` | WordPress cron from the system |
@@ -78,7 +80,7 @@ Replace `<domain>` with your site. Every option: `mcdx help` and `mcdx sites` on
 | `mcdx snap <domain> [note]` | snapshot of files and database |
 | `mcdx snap list <domain>` · `snap restore <domain> last` | list / back to the last snapshot |
 | `mcdx snap clone <domain> <id|last> <new-domain>` | a new site from a snapshot (e.g. to try updates on yesterday's copy) |
-| `mcdx snap preview <cms> <id|last>` · `snap zip <cms> <id|last>` | the public copy of that snapshot on a preview subdomain (list with notes on its home page) / as a zip |
+| `mcdx snap preview <cms> <id|last>` · `snap zip <cms> <id|last>` | the public copy of that snapshot on a preview subdomain (list with notes on its home page) / as a zip; a bucket snapshot id is downloaded first (also for `snap clone`) |
 | `mcdx snap auto <domain> 1h [--remote]` | automatic snapshots (10m, 30m, 1h, 6h) only when something changed; `--remote` also to the bucket; `off` |
 | `mcdx cache <domain> local on\|off\|purge` | page cache on the server |
 

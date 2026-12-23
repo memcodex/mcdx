@@ -14,7 +14,7 @@ mcdx list cms --json
 mcdx info esempio.it --json
 ```
 
-Disponibile per `list`, `info`, `snap list`, `backup list|status`, `wp-check`, `access|sleep|mail-stop <dominio> status`, `email status` e `monitor status`. Con gli altri comandi `--json` si ferma con un errore.
+Disponibile per `list`, `info`, `snap list`, `backup list|status`, `wp-check`, `access|sleep|mail-stop <dominio> status`, `archive list`, `email status` e `monitor status`. Con gli altri comandi `--json` si ferma con un errore.
 
 ## Formato
 
@@ -43,12 +43,15 @@ Password e chiavi non compaiono mai (la password del database si legge con `mcdx
 | `delete_at` | eliminazione prevista con `mcdx delete --later` (`null` se nessuna) |
 | `sleep_after_min`, `asleep` | pausa automatica del CMS in minuti (0 = spenta) e se dorme adesso |
 | `locked` | file di WordPress bloccati in scrittura |
+| `unlocked_until` | file sbloccati con `wp-lock off --for`: quando si ribloccano (`null` altrimenti) |
 | `created` | data di creazione |
 
 ## Istantanee e backup
 
 `mcdx snap list <dominio> --json` → `{"format":1,"mcdx":"…","domain":"…","auto":{"every_min":60,"remote":false,"last":"…","keep_local":24},"local":[…],"previews":{"host":"…","ids":[…]},"remote":{"destination":"…","snapshots":[…]}}`:
-`local` sono le istantanee sul server (`id`, `time`, `bytes` = spazio che aggiunge ognuna, `note`), `remote` quelle nel bucket (`id`, `time`, `note`).
+`local` sono le istantanee sul server (`id`, `time`, `bytes` = spazio che aggiunge ognuna, `note`), `remote` quelle nel bucket (`id`, `time`, `note`, `static` = c'è anche la copia pubblica).
+
+`mcdx archive list --json` → `{"format":1,"archives":[{"domain":"…","time":"…","bytes":…,"file":"…","exists":false}]}`: archivi dei siti eliminati, dal più recente; `exists` = sul server c'è di nuovo un sito con quel nome.
 
 `mcdx backup list [<dominio>] --json` → `{"format":1,"mcdx":"…","destination":"…","backups":[…]}`, ognuno con `id`, `time`,
 `kind` (`backup` o `snapshot`), `sites` e `note`. Con `--dest <nome>` un'altra destinazione.

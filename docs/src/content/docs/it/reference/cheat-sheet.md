@@ -56,6 +56,7 @@ Sostituisci `<dominio>` con il tuo sito. Tutte le opzioni: `mcdx help` e `mcdx s
 | `mcdx suspend <dominio> --maintenance` | pagina «in manutenzione» fino a `mcdx resume` |
 | `mcdx status [--json]` | stato del server: servizi, memoria, dischi, aggiornamenti di sistema, certificati in scadenza |
 | `mcdx delete <dominio> --later 24h` | sospende subito, elimina dopo; `--cancel` annulla |
+| `mcdx archive list` · `archive restore <file>` | siti eliminati negli archivi / uno torna com'era, stesso indirizzo |
 | `mcdx www <dominio> on\|off` | aggiunge o toglie `www.<dominio>` |
 | `mcdx ssl <dominio>` | riprova il certificato HTTPS |
 | `mcdx php <dominio> <versione> [--snap]` | cambia versione di PHP (`--snap`: prima un'istantanea) |
@@ -71,6 +72,7 @@ Sostituisci `<dominio>` con il tuo sito. Tutte le opzioni: `mcdx help` e `mcdx s
 | `mcdx wp-update <dominio> \| --all` | backup, poi aggiorna core, plugin, temi, traduzioni |
 | `mcdx wp-autoupdate <dominio> \| --all on\|off` | aggiornamenti automatici di sicurezza del core |
 | `mcdx wp-lock <dominio> on\|off\|status` | blocca le modifiche ai file |
+| `mcdx wp-lock <dominio> off --for 1h` | sblocca per un po', poi si ribloccano da soli |
 | `mcdx wp-password <dominio> [utente]` | nuova password per un utente |
 | `mcdx wp <dominio> <comando wp-cli>` | qualsiasi comando WP-CLI |
 | `mcdx wpcron <dominio> on\|off` | cron di WordPress dal sistema |
@@ -78,7 +80,7 @@ Sostituisci `<dominio>` con il tuo sito. Tutte le opzioni: `mcdx help` e `mcdx s
 | `mcdx snap <dominio> [nota]` | istantanea di file e database |
 | `mcdx snap list <dominio>` · `snap restore <dominio> last` | elenco / ritorno all'ultima istantanea |
 | `mcdx snap clone <dominio> <id|last> <nuovo-dominio>` | un nuovo sito da un'istantanea (es. per provare gli aggiornamenti sulla copia di ieri) |
-| `mcdx snap preview <cms> <id|last>` · `snap zip <cms> <id|last>` | la copia pubblica di quell'istantanea su un sottodominio di anteprime (elenco con le note in home) / in uno zip |
+| `mcdx snap preview <cms> <id|last>` · `snap zip <cms> <id|last>` | la copia pubblica di quell'istantanea su un sottodominio di anteprime (elenco con le note in home) / in uno zip; un'istantanea del bucket si scarica prima (anche per `snap clone`) |
 | `mcdx snap auto <dominio> 1h [--remote]` | istantanee automatiche (10m, 30m, 1h, 6h) solo quando qualcosa cambia; `--remote` anche nel bucket; `off` |
 | `mcdx cache <dominio> local on\|off\|purge` | cache delle pagine sul server |
 

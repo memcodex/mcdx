@@ -16,6 +16,7 @@
 #                                    php.ini del singolo sito (memory_limit, upload_max_filesize...)
 #    mcdx php-versions               versioni PHP installate e siti che le usano
 #    mcdx suspend <dominio>          sito offline (pagina 503), dati intatti
+#    mcdx archive list | restore <file>   siti eliminati: un sito torna dal suo archivio, com'era
 #    mcdx resume  <dominio>          riattiva un sito sospeso
 #    mcdx delete  <dominio> [--yes] [--no-archive]
 #    mcdx www     <dominio> on|off                  aggiunge o toglie www.<dominio>
@@ -78,8 +79,8 @@
 #    mcdx wp-lang <dominio> it en [--copy] | status   sito in più lingue (Polylang): la prima è la principale, le altre su /xx/
 #                                    nuova password per un utente WordPress
 #    mcdx wp      <dominio> <comando> qualsiasi comando WP-CLI sul sito
-#    mcdx wp-lock <dominio> on|off|status
-#                                    blocca le modifiche ai file di WordPress
+#    mcdx wp-lock <dominio> on|off [--for 1h]|status
+#                                    blocca le modifiche ai file di WordPress (--for: sblocca per un po')
 #    mcdx wp-update <dominio> | --all
 #                                    backup, aggiorna core/plugin/temi/traduzioni (anche se bloccato)
 #    mcdx refresh <dominio> | --all  rigenera vhost e pool PHP con la versione attuale di mcdx
@@ -1582,7 +1583,23 @@ cmd_suspend() {  # mcdx suspend <dominio> [--maintenance]: 503 con la pagina «s
   bleemeo_sync
   if in_manutenzione; then log "${D} in manutenzione (risponde 503 con la pagina «Sito in manutenzione», file e database intatti)"
   else log "${D} sospeso (risponde 503, file e database intatti)"; fi
-  [[ "${CDN:-server}" == server ]] || warn "${D} è servito da ${CDN}: la copia lì resta online (mcdx sites cdn ${D} server per riportarlo sul server)."
+  if [[ "${CDN:-server}" =~ ^(vercel|netlify|cfpages)$ ]]; then
+    if ext_pagina_503; then log "${D}: anche su ${CDN} ora c'è la pagina «$( in_manutenzione && echo in manutenzione || echo sospeso )»"
+    else warn "${D}: su ${CDN} la copia resta online (pagina non caricata)."; fi
+  elif [[ "${CDN:-server}" != server ]]; then
+    warn "${D} è servito da ${CDN}: la copia lì resta online (mcdx sites cdn ${D} server per riportarlo sul server)."
+  fi
+}
+
+ext_pagina_503() {  # sito statico su Vercel, Netlify o Cloudflare Pages: al posto del sito la pagina «sospeso»/«in manutenzione»
+  ensure_suspended_page
+  local tmp; tmp="$(mktemp -d "${ROOT}/.p503-XXXX")"
+  cp "${SUSPENDED_DIR}/$(pagina_503)" "${tmp}/index.html"; cp "${tmp}/index.html" "${tmp}/404.html"
+  printf 'User-agent: *\nDisallow: /\n' > "${tmp}/robots.txt"; chmod -R a+rX "$tmp"
+  local rc=0
+  ( PUBLIC="$tmp"; if [[ "$CDN" == cfpages ]]; then cfp_push; else plat_push; fi ) >/dev/null || rc=1
+  rm -rf "$tmp"
+  return $rc
 }
 
 cmd_resume() {
@@ -1598,6 +1615,9 @@ cmd_resume() {
   [[ -f "$(wpcron_file).off" ]] && mv "$(wpcron_file).off" "$(wpcron_file)"
   STATUS=active; save_site
   bleemeo_sync
+  if [[ "${CDN:-server}" =~ ^(vercel|netlify|cfpages)$ ]]; then   # la pagina «sospeso» caricata lì lascia il posto al sito
+    if ( static_cache_purge ) >/dev/null 2>&1; then log "${D}: sito di nuovo su ${CDN}"; else warn "${D}: su ${CDN} c'è ancora la pagina di sospensione: mcdx sites publish ${D}"; fi
+  fi
   log "${D} riattivato"
 }
 
@@ -1795,6 +1815,90 @@ SQL
   log "${D} eliminato"
 }
 
+# ----------------------------------------------------------------- archivio dei siti eliminati (mcdx archive)
+# mcdx archive list [--json] | restore <file> [--yes]: un sito eliminato (archivio di mcdx delete) torna com'era,
+# file e database, con lo stesso indirizzo. Accessi (Authelia), moduli e destinazioni esterne si rifanno dopo.
+archive_list() {
+  shopt -s nullglob
+  local f out=()
+  for f in "$ARCHIVE_DIR"/*.tar.gz; do
+    [[ "$(basename "$f")" =~ ^(.+)-([0-9]{8}-[0-9]{4})\.tar\.gz$ ]] || continue
+    out+=("${BASH_REMATCH[1]}"$'\t'"${BASH_REMATCH[2]}"$'\t'"$(stat -c %s "$f")"$'\t'"$f"$'\t'"$([[ -f "${SITES_DIR}/${BASH_REMATCH[1]}.conf" ]] && echo 1 || echo 0)")
+  done
+  shopt -u nullglob
+  printf '%s\n' "${out[@]}" | python3 -c '
+import json, sys
+js = sys.argv[1] == "1"
+r = []
+for l in sys.stdin:
+    p = l.rstrip("\n").split("\t")
+    if len(p) < 5: continue
+    d, t = p[1][:8], p[1][9:]
+    r.append({"domain": p[0], "time": "%s-%s-%s %s:%s" % (d[:4], d[4:6], d[6:], t[:2], t[2:]), "bytes": int(p[2]), "file": p[3], "exists": p[4] == "1"})
+r.sort(key=lambda x: x["time"], reverse=True)
+if js: print(json.dumps({"format": 1, "archives": r}, ensure_ascii=False)); sys.exit()
+if not r: print("Nessun archivio in /root/site-archives."); sys.exit()
+for x in r: print("  %-40s %s  %6.1f MB%s" % (x["domain"], x["time"], x["bytes"] / 1e6, "  (il sito esiste)" if x["exists"] else ""))
+print("Per ripristinare: mcdx archive restore <file>")' "$MCDX_JSON"
+}
+
+archive_restore() {  # $1 file, $2 --yes
+  local f="${1:-}" work conf d
+  [[ -f "$f" && "$(readlink -f "$f")" == "${ARCHIVE_DIR}/"*.tar.gz ]] || die "Uso: mcdx archive restore ${ARCHIVE_DIR}/<sito>-<data>.tar.gz"
+  work="$(mktemp -d /var/www/.ripristino-XXXX)"; chmod 700 "$work"
+  log "Apertura di $(basename "$f")"
+  tar xzf "$f" -C "$work" || { rm -rf "$work"; die "Archivio illeggibile."; }
+  conf="${work}/mcdx.conf"
+  [[ -f "$conf" ]] || { rm -rf "$work"; die "Non è un archivio di mcdx delete (manca mcdx.conf)."; }
+  d="$( unset D; . "$conf"; echo "${D:-}" )"
+  validate_domain "$d"
+  [[ -d "${work}/${d}" ]] || { rm -rf "$work"; die "Nell'archivio non ci sono i file di ${d}."; }
+  [[ -f "${SITES_DIR}/${d}.conf" ]] && { rm -rf "$work"; die "${d} esiste già: eliminalo o ripristina l'archivio come copia con mcdx import."; }
+  if [[ "${2:-}" != --yes ]]; then
+    read -rp "Ripristinare ${d} dall'archivio? Scrivi il dominio: " c; c="$(confirm_clean "$c")"
+    [[ "$c" == "$d" ]] || { rm -rf "$work"; die "Conferma non valida, nessuna modifica."; }
+  fi
+  local a_type a_php a_www a_db a_cms a_static a_tag a_noindex a_ini
+  # shellcheck disable=SC1090
+  read -r a_type a_php a_www a_db a_cms a_static a_tag a_noindex <<<"$( unset TYPE PHP_VER WWW DB_NAME CMS STATIC_SITE TAG NOINDEX; . "$conf"
+    echo "${TYPE:-php} ${PHP_VER:-8.3} ${WWW:-0} ${DB_NAME:+db} ${CMS:--} ${STATIC_SITE:--} ${TAG:--} ${NOINDEX:-0}" )"
+  a_ini="$( unset PHP_INI; . "$conf"; printf '%s' "${PHP_INI:-}" )"
+  local opz=(--php "$a_php")
+  [[ "$a_www" == 1 ]] || opz+=(--no-www)
+  [[ "$a_type" == static ]] && opz+=(--static)
+  [[ "$a_db" == db ]] || [[ "$a_type" == static ]] || opz+=(--no-db)
+  log "Ripristino di ${d}"
+  ( cmd_create "$d" "${opz[@]}" ) >/dev/null || { rm -rf "$work"; die "${d} non ricreato (DNS, certificato?)."; }
+  load_site "$d"
+  log "File"
+  rsync -a --exclude /tmp/ "${work}/${d}/" "${ROOT}/"
+  fix_perms
+  if [[ "$a_db" == db && -f "${work}/database.sql" && -n "$DB_NAME" ]]; then
+    log "Database"
+    mysql --default-character-set=utf8mb4 "$DB_NAME" < "${work}/database.sql" || warn "Database non importato: ${work}/database.sql"
+    if [[ -f "${PUBLIC}/wp-config.php" ]]; then ensure_wpcli; wp_set_db_credentials; fi
+  fi
+  [[ "$a_cms" != - ]] && CMS="$a_cms"; [[ "$a_static" != - ]] && STATIC_SITE="$a_static"
+  [[ "$a_tag" != - ]] && TAG="$a_tag"; NOINDEX="$a_noindex"; [[ -n "$a_ini" ]] && PHP_INI="$a_ini"
+  save_site; [[ "$a_type" == static ]] || { write_pool; reload_fpm; }
+  write_vhost active; reload_web
+  [[ "$a_type" == static || -n "${STATIC_SITE:-}" ]] && hosts_sync
+  rm -rf "$work"
+  log "${d} ripristinato com'era al momento dell'eliminazione"
+  echo "  Da rifare se servono: accesso con Authelia (mcdx access ${d} on …), moduli, destinazioni esterne, pausa." >&2
+  [[ "$a_cms" != - && ! -f "${SITES_DIR}/${a_cms}.conf" ]] && warn "Il suo CMS ${a_cms} non c'è: ripristina anche quello."
+  [[ "$a_static" != - && ! -f "${SITES_DIR}/${a_static}.conf" ]] && warn "La sua copia statica ${a_static} non c'è: ripristina anche quella."
+  return 0
+}
+
+cmd_archive() {
+  case "${1:-list}" in
+    list) archive_list ;;
+    restore) archive_restore "${2:-}" "${3:-}" ;;
+    *) die "Uso: mcdx archive list [--json] | restore <file> [--yes]" ;;
+  esac
+}
+
 # ----------------------------------------------------------------- stato del server (mcdx status)
 cmd_status() {  # servizi, risorse, aggiornamenti, certificati in scadenza; --json per il pannello
   local units=() u f certs="" d sc giorni
@@ -1928,14 +2032,16 @@ site_json() {  # il sito caricato come oggetto JSON (stesse chiavi in mcdx list 
   local motore="${TYPE:-php}" scade="" online="${CDN:-server}"
   scade="$(cert_scade)"
   [[ "$motore" == static ]] && online="${CDN:-server}" || online=""
-  printf '{"domain":%s,"kind":%s,"kind_set":%s,"engine":%s,"status":%s,"php":%s,"https":%s,"https_expires":%s,"access":%s,"authelia":%s,"database":%s,"cms":%s,"static_copy":%s,"online":%s,"noindex":%s,"noindex_dev":%s,"sleep_after_min":%s,"asleep":%s,"locked":%s,"maintenance":%s,"delete_at":%s,"created":%s}' \
+  printf '{"domain":%s,"kind":%s,"kind_set":%s,"engine":%s,"status":%s,"php":%s,"https":%s,"https_expires":%s,"access":%s,"authelia":%s,"database":%s,"cms":%s,"static_copy":%s,"online":%s,"noindex":%s,"noindex_dev":%s,"sleep_after_min":%s,"asleep":%s,"locked":%s,"unlocked_until":%s,"maintenance":%s,"delete_at":%s,"created":%s}' \
     "$(json_str "$D")" "$(json_str "$(site_tag)")" "$(json_bool "$([[ -n "${TAG:-}" ]] && echo 1)")" "$(json_str "$motore")" \
     "$(json_or_null "${STATUS:-}")" "$(if [[ "$motore" == static ]]; then printf null; else json_or_null "${PHP_VER:-}"; fi)" \
     "$(json_bool "$([[ -n "$scade" ]] && echo 1)")" "$(json_or_null "$scade")" \
     "$(json_bool "${ACCESS:-0}")" "$(json_bool "${AUTHELIA:-0}")" \
     "$(json_or_null "${DB_NAME:-}")" "$(json_or_null "${CMS:-}")" "$(json_or_null "${STATIC_SITE:-}")" "$(json_or_null "$online")" \
     "$(json_bool "${NOINDEX:-0}")" "$(json_bool "${SVILUPPO:-0}")" "$(json_int "${SLEEP_AFTER:-0}")" "$(json_bool "${ASLEEP:-0}")" \
-    "$(json_bool "$([[ -f "${LOCK_DIR}/${D}" ]] && echo 1)")" "$(json_bool "$(in_manutenzione && echo 1)")" \
+    "$(json_bool "$([[ -f "${LOCK_DIR}/${D}" ]] && echo 1)")" \
+    "$(json_or_null "$( [[ -f "${LOCK_DIR}/${D}.relock" ]] && date -d "@$(cat "${LOCK_DIR}/${D}.relock")" '+%F %T')")" \
+    "$(json_bool "$(in_manutenzione && echo 1)")" \
     "$(json_or_null "$(da="$(delete_at "$D")"; [[ -n "$da" ]] && date -d "@${da}" '+%F %T')")" "$(json_or_null "${CREATED:-}")"
 }
 
@@ -3094,14 +3200,33 @@ lock_off() {
 }
 
 cmd_wp_lock() {
-  [[ $# -ge 1 ]] || die "Uso: mcdx wp-lock <dominio> on|off|status"
+  [[ $# -ge 1 ]] || die "Uso: mcdx wp-lock <dominio> on|off [--for 1h]|status"
   load_site "$1"
+  local unit="mcdx-relock-${D//./-}"
   case "${2:-status}" in
     on)     is_locked && die "${D} è già bloccato."; lock_on
+            systemctl stop "${unit}.timer" >/dev/null 2>&1 || true; rm -f "${LOCK_DIR}/${D}.relock"
             if [[ "${LOCAL_CACHE:-0}" == 1 ]]; then local_cache_purge; fi ;;   # plugin o tema aggiornati: pagine da rifare
-    off)    is_locked || die "${D} non è bloccato."; lock_off ;;
-    status) if is_locked; then echo "${D}: bloccato dal $(date -r "${LOCK_DIR}/${D}" '+%F %H:%M')"; else echo "${D}: non bloccato"; fi ;;
-    *) die "Uso: mcdx wp-lock <dominio> on|off|status" ;;
+    relock) # dal timer di --for: blocca solo se è ancora sbloccato
+            rm -f "${LOCK_DIR}/${D}.relock"; is_locked && return 0; lock_on; log "${D}: file di nuovo bloccati (sblocco temporaneo scaduto)" ;;
+    off)    is_locked || die "${D} non è bloccato."
+            local per="" sec=0
+            if [[ "${3:-}" == --for ]]; then
+              per="${4:-}"
+              case "$per" in [1-9]m|[1-9][0-9]m|[1-9][0-9][0-9]m) sec=$(( ${per%m} * 60 )) ;; [1-9]h|[1-9][0-9]h) sec=$(( ${per%h} * 3600 )) ;; *) die "--for: minuti o ore, es. 30m, 1h, 4h" ;; esac
+            fi
+            lock_off
+            if (( sec > 0 )); then
+              systemctl stop "${unit}.timer" >/dev/null 2>&1 || true
+              systemd-run --quiet --unit "$unit" --on-active="$sec" /usr/local/sbin/mcdx wp-lock "$D" relock >/dev/null 2>&1 \
+                || warn "Ri-blocco automatico non programmato: ricordati mcdx wp-lock ${D} on"
+              echo "$(( $(date +%s) + sec ))" > "${LOCK_DIR}/${D}.relock"
+              log "${D}: file sbloccati per ${per}, poi si ribloccano da soli ($(date -d "@$(( $(date +%s) + sec ))" '+%H:%M'))"
+            fi ;;
+    status) if is_locked; then echo "${D}: bloccato dal $(date -r "${LOCK_DIR}/${D}" '+%F %H:%M')"
+            elif [[ -f "${LOCK_DIR}/${D}.relock" ]]; then echo "${D}: sbloccato fino alle $(date -d "@$(cat "${LOCK_DIR}/${D}.relock")" '+%H:%M')"
+            else echo "${D}: non bloccato"; fi ;;
+    *) die "Uso: mcdx wp-lock <dominio> on|off [--for 1h]|status" ;;
   esac
 }
 
@@ -3566,7 +3691,7 @@ snap_preview() {  # sul CMS caricato: $1 id|last|--remove, $2…
   local cms="$D" host="" rimuovi="" id dir sito
   if [[ "${1:-}" == --remove ]]; then rimuovi="${2:-}"; [[ "$rimuovi" =~ ^[0-9]{8}-[0-9]{6}$ ]] || die "Uso: mcdx snap preview ${D} --remove <id>"
   else
-    dir="$(snap_resolve "${1:-last}")"; id="$(basename "$dir")"; shift || true
+    dir="$(snap_resolve "${1:-last}" fetch)"; id="$(basename "$dir")"; shift || true
     [[ "${1:-}" == --host ]] && host="${2,,}"
     [[ -d "${dir}/static" ]] || die "L'istantanea ${id} non ha la copia pubblica (solo le istantanee di un CMS con sito statico, fatte da questa versione di mcdx in poi)."
   fi
@@ -3624,7 +3749,7 @@ PYEOF
 
 snap_zip() {  # sul CMS caricato: $1 id|last, $2 file
   local dir id out
-  dir="$(snap_resolve "${1:-last}")"; id="$(basename "$dir")"
+  dir="$(snap_resolve "${1:-last}" fetch)"; id="$(basename "$dir")"
   [[ -d "${dir}/static" ]] || die "L'istantanea ${id} non ha la copia pubblica."
   out="${2:-${ARCHIVE_DIR}/${D}-${id}-statico.zip}"
   [[ -n "${2:-}" ]] || { mkdir -p "$ARCHIVE_DIR"; chmod 700 "$ARCHIVE_DIR"; }
@@ -3640,10 +3765,48 @@ with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as z:
   log "Zip dell'istantanea ${id}: ${out} ($(du -h "$out" | cut -f1))"
 }
 
-snap_resolve() {  # $1 = id o "last" → percorso
+snap_resolve() {  # $1 = id o "last" → percorso; $2 = fetch: un'istantanea del bucket viene prima scaricata
   local x="$1" dir
+  if [[ "${2:-}" == fetch && "$x" =~ ^[0-9a-f]{8,64}$ && ! -d "${SNAP_BASE}/${D}/${x}" ]]; then snap_fetch "$x"; return; fi
   if [[ "$x" == last ]]; then dir="$(snap_list_dirs | tail -1)"; else dir="${SNAP_BASE}/${D}/${x}"; fi
   [[ -n "$dir" && -d "$dir/files" ]] || die "Istantanea '${x}' non trovata (mcdx snap list ${D})."
+  echo "$dir"
+}
+
+# Istantanea del bucket scaricata come istantanea locale (per duplicare, anteprime e zip). Stampa il percorso.
+snap_fetch() {  # $1 = id restic
+  local rid="$1" info t note spath tmp id dir
+  bk_select >/dev/null 2>&1 || die "Nessuna destinazione dei backup configurata."
+  info="$(restic snapshots --tag "snap,site:${D}" --json 2>/dev/null | python3 -c '
+import json, sys
+for x in json.load(sys.stdin):
+    if x["id"].startswith(sys.argv[1]) or x["short_id"] == sys.argv[1]:
+        tg = x.get("tags", [])
+        print(x["time"][:19].replace("-", "").replace(":", "").replace("T", "-"))
+        print(next((t[5:] for t in tg if t.startswith("nota:")), ""))
+        print(next((t[7:] for t in tg if t.startswith("static:")), ""))
+        break' "$rid")" || true
+  [[ -n "$info" ]] || die "Istantanea ${rid} non trovata nel bucket (mcdx snap list ${D})."
+  { read -r t; read -r note; read -r spath; } <<<"$info"
+  id="$t"; dir="${SNAP_BASE}/${D}/${id}"
+  if [[ -d "${dir}/files" ]]; then echo "$dir"; return 0; fi   # già scaricata
+  mkdir -p "${SNAP_BASE}/${D}"; chmod 700 "$SNAP_BASE" "${SNAP_BASE}/${D}"
+  tmp="$(mktemp -d "${SNAP_BASE}/${D}/.scarico-XXXX")"
+  log "Download dell'istantanea ${rid} dal bucket '${BK_CUR}'"
+  restic_run restore "$rid" --target "$tmp" >/dev/null 2>&1 && [[ -d "${tmp}${ROOT}" ]] \
+    || { rm -rf "$tmp"; die "Download dell'istantanea ${rid} non riuscito."; }
+  mkdir -p "$dir"
+  mv "${tmp}${ROOT}" "${dir}/files"
+  if [[ -f "${tmp}${BK_DUMPS}/${D}/database.sql" ]]; then
+    ( umask 077; gzip -c "${tmp}${BK_DUMPS}/${D}/database.sql" > "${dir}/database.sql.gz" )
+  fi
+  if [[ -n "$spath" && -f "${tmp}${spath}/index.html" ]]; then
+    mv "${tmp}${spath}" "${dir}/static"
+    [[ -n "${STATIC_SITE:-}" ]] && printf '%s\n' "$STATIC_SITE" > "${dir}/static-site"
+  fi
+  printf '%s\n' "dal bucket ${rid}${note:+: ${note//;/,}}" > "${dir}/nota"
+  rm -rf "$tmp"; chmod 700 "$dir"
+  log "Istantanea ${rid} scaricata come ${id}"
   echo "$dir"
 }
 
@@ -3653,9 +3816,15 @@ snap_remote_create() {
   bk_select
   bk_dump "$D" || die "Dump del database non riuscito."
   log "Invio dell'istantanea a '${BK_CUR}'"
-  restic_run backup --quiet --tag "site:${D}" --tag snap --tag "nota:${note//,/;}" \
+  # CMS di un sito statico: anche la copia pubblica, per anteprime e zip da un'istantanea del bucket
+  local stat=() stag=()
+  if [[ -n "${STATIC_SITE:-}" ]]; then
+    local ps; ps="$(readlink -f "/var/www/${STATIC_SITE}/public" 2>/dev/null || true)"
+    [[ -n "$ps" && -f "${ps}/index.html" && "$ps" != *,* ]] && { stat=("$ps"); stag=(--tag "static:${ps}"); }
+  fi
+  restic_run backup --quiet --tag "site:${D}" --tag snap --tag "nota:${note//,/;}" "${stag[@]}" \
     --exclude "${ROOT}/tmp" --exclude "${PUBLIC}/wp-content/cache" --exclude "${PUBLIC}/wp-content/upgrade" --exclude "*.log" \
-    "$ROOT" "${BK_DUMPS}/${D}" "$META" || die "Invio non riuscito."
+    "$ROOT" "${BK_DUMPS}/${D}" "$META" "${stat[@]}" || die "Invio non riuscito."
   restic_run forget --quiet --tag "snap,site:${D}" --group-by host --keep-last "$SNAP_KEEP" >/dev/null 2>&1 || true
   local id; id="$(restic snapshots --tag "snap,site:${D}" --latest 1 --json 2>/dev/null | python3 -c 'import json,sys; s=json.load(sys.stdin); print(s[-1]["short_id"] if s else "?")')"
   log "Istantanea ${id} di ${D} nel bucket${note:+ (${note})}"
@@ -3704,7 +3873,8 @@ for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
 try: rem = json.load(sys.stdin) or []
 except Exception: rem = []
 rem = [{"id": x["short_id"], "time": x["time"][:19].replace("T", " "),
-        "note": next((t[5:] for t in x.get("tags", []) if t.startswith("nota:")), "")} for x in sorted(rem, key=lambda x: x["time"])]
+        "note": next((t[5:] for t in x.get("tags", []) if t.startswith("nota:")), ""),
+        "static": any(t.startswith("static:") for t in x.get("tags", []))} for x in sorted(rem, key=lambda x: x["time"])]
 print(json.dumps({"format": 1, "mcdx": os.environ["VER"], "domain": os.environ["SITE"], "auto": json.loads(os.environ["AUTO"]), "local": loc,
                   "previews": {"host": os.environ["PH"] or None, "ids": [x for x in os.environ["PIDS"].split(",") if x]},
                   "remote": {"destination": os.environ["DEST"] or None, "snapshots": rem}}, ensure_ascii=False))
@@ -8699,7 +8869,7 @@ cmd_clone() {
   local S_D="$D" S_ROOT="$ROOT" S_PUBLIC="$PUBLIC" S_DB="$DB_NAME" S_PHP="$PHP_VER" S_WWW="$WWW" S_INI="${PHP_INI:-}"
   local S_FILES="${S_ROOT}/" S_DUMP=""
   if [[ -n "$da_snap" ]]; then
-    local sd; sd="$(snap_resolve "$da_snap")"
+    local sd; sd="$(snap_resolve "$da_snap" fetch)"
     S_FILES="${sd}/files/"; S_PUBLIC="${sd}/files/public"
     if [[ -n "$S_DB" ]]; then S_DUMP="${sd}/database.sql.gz"; [[ -f "$S_DUMP" ]] || die "L'istantanea $(basename "$sd") non ha il database."; fi
     log "Dall'istantanea $(basename "$sd")$( n="$(head -1 "${sd}/nota" 2>/dev/null)"; [[ -n "$n" ]] && echo " (${n})")"
@@ -12819,7 +12989,7 @@ forms_queue() {  # sul sito caricato (dal timer): allinea i moduli se il plugin 
 }
 
 cmd_forms_on() {
-  local from="" name="" keep="" tkey="" tproj="" treg="" row w hosts doms ts sitekey secret endpoint n st c_email="" c_tel=""
+  local from="" name="" keep="" tkey="" tproj="" treg="" row w hosts doms ts sitekey secret endpoint n st c_email="" c_tel="" c_dati=0
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --from) from="${2:-}"; shift ;;
@@ -12828,8 +12998,8 @@ cmd_forms_on() {
       --tem-key) tkey="${2:-}"; shift ;;
       --tem-project) tproj="${2:-}"; shift ;;
       --tem-region) treg="${2:-}"; shift ;;
-      --contact-email) c_email="${2:-}"; shift ;;
-      --contact-tel) c_tel="${2:-}"; shift ;;
+      --contact-email) c_email="${2:-}"; c_dati=1; shift ;;   # anche vuota: toglie l'email di contatto
+      --contact-tel) c_tel="${2:-}"; c_dati=1; shift ;;
       --host) FORMS_HOST="${2,,}"; shift ;;
       *) die "Opzione sconosciuta: $1" ;;
     esac
@@ -12884,7 +13054,7 @@ print(json.dumps(out))' "$D" "$hosts")"
     FORMS_ENDPOINT="$endpoint"; FORMS_SITEKEY="$sitekey"
   else
     local cfg
-    if [[ -z "$c_email$c_tel" ]]; then   # recapiti già impostati: restano
+    if [[ $c_dati == 0 ]]; then   # recapiti non indicati: restano quelli già impostati
       local old; old="$( load_site "$w"; ensure_wpcli; wp_site option get mcdx_forms_cfg --format=json 2>/dev/null || echo '{}' )"
       c_email="$(jget "$old" 'd.get("contact_email", "") if isinstance(d, dict) else ""' 2>/dev/null || true)"
       c_tel="$(jget "$old" 'd.get("contact_tel", "") if isinstance(d, dict) else ""' 2>/dev/null || true)"
@@ -15103,6 +15273,7 @@ case "$cmd" in
   list)    cmd_list "$@" ;;
   tag)     cmd_tag "$@" ;;
   status)  cmd_status "$@" ;;
+  archive|archivio) cmd_archive "$@" ;;
   info)    cmd_info    "$@" ;;
   pma)     cmd_pma     "$@" ;;
   cloudflare) cmd_cloudflare "$@" ;;
@@ -15169,6 +15340,7 @@ esac
 json_legge() {
   case "$1" in
     list|info|wp-check|status) return 0 ;;
+    archive|archivio) [[ "${2:-list}" == list ]] ;;
     snap) [[ "${2:-}" == list || ( "${2:-}" == auto && "${3:-}" != --due && "${4:-status}" == status ) ]] ;;
     backup) [[ "${2:-}" == list || "${2:-}" == status ]] ;;
     access|mail-stop) [[ "${3:-status}" == status ]] ;;

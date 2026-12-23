@@ -14,7 +14,7 @@ mcdx list cms --json
 mcdx info example.com --json
 ```
 
-Available for `list`, `info`, `snap list`, `backup list|status`, `wp-check`, `access|sleep|mail-stop <domain> status`, `email status` and `monitor status`. On any other command `--json` stops with an error.
+Available for `list`, `info`, `snap list`, `backup list|status`, `wp-check`, `access|sleep|mail-stop <domain> status`, `archive list`, `email status` and `monitor status`. On any other command `--json` stops with an error.
 
 ## Format
 
@@ -43,12 +43,15 @@ Passwords and keys are never part of the output (use `mcdx info` without `--json
 | `delete_at` | deletion planned with `mcdx delete --later` (`null` if none) |
 | `sleep_after_min`, `asleep` | automatic pause of the CMS, in minutes (0 = off), and whether it is sleeping now |
 | `locked` | WordPress files are write-locked |
+| `unlocked_until` | files unlocked with `wp-lock off --for`: when they lock again (`null` otherwise) |
 | `created` | creation date |
 
 ## Snapshots and backups
 
 `mcdx snap list <domain> --json` → `{"format":1,"mcdx":"…","domain":"…","auto":{"every_min":60,"remote":false,"last":"…","keep_local":24},"local":[…],"previews":{"host":"…","ids":[…]},"remote":{"destination":"…","snapshots":[…]}}`:
-`local` are the snapshots on the server (`id`, `time`, `bytes` = space each one adds, `note`), `remote` those in the bucket (`id`, `time`, `note`).
+`local` are the snapshots on the server (`id`, `time`, `bytes` = space each one adds, `note`), `remote` those in the bucket (`id`, `time`, `note`, `static` = also has the public copy).
+
+`mcdx archive list --json` → `{"format":1,"archives":[{"domain":"…","time":"…","bytes":…,"file":"…","exists":false}]}`: archives of deleted sites, newest first; `exists` = a site with that name is on the server again.
 
 `mcdx backup list [<domain>] --json` → `{"format":1,"mcdx":"…","destination":"…","backups":[…]}`, each with `id`, `time`,
 `kind` (`backup` or `snapshot`), `sites` and `note`. `--dest <name>` picks another destination.
