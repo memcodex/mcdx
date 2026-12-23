@@ -3664,6 +3664,10 @@ cmd_snap_restore() {
 cmd_snap() {
   [[ $# -ge 1 ]] || die "Uso: mcdx snap <dominio> [nota] | snap list|restore|delete <dominio> ..."
   case "$1" in
+    clone)   # mcdx snap clone <dominio> <id|last> <nuovo-dominio> [opzioni di mcdx clone]: un nuovo sito da un'istantanea
+      [[ $# -ge 4 ]] || die "Uso: mcdx snap clone <dominio> <id|last> <nuovo-dominio> [--as-cms] [--no-auth] [--php X.Y]"
+      local sorg="$2" id="$3" nuovo="$4"; shift 4
+      cmd_clone "$sorg" "$nuovo" --from-snap "$id" "$@" ;;
     auto)
       [[ $# -ge 2 ]] || die "Uso: mcdx snap auto <dominio> 10m|30m|1h|6h|off [--remote] | status  ·  mcdx snap auto --due"
       if [[ "$2" == --due ]]; then snapauto_due; else snapauto_set "$2" "${3:-status}" "${4:-}"; fi ;;
@@ -8544,9 +8548,9 @@ cmd_www() {  # mcdx www <dominio> on|off: aggiunge o toglie www.<dominio>
 }
 
 cmd_clone() {
-  [[ $# -ge 2 ]] || die "Uso: mcdx clone <sito-sorgente> <nuovo-dominio> [--php X.Y] [--no-ssl] [--no-auth] [--email X] [--mail]"
+  [[ $# -ge 2 ]] || die "Uso: mcdx clone <sito-sorgente> <nuovo-dominio> [--php X.Y] [--no-ssl] [--no-auth] [--email X] [--mail] [--from-snap <id|last>]"
   local src="${1,,}" dst="${2,,}"; shift 2
-  local php="" ssl_opt=() auth=1 email_opt=() live=0 as_cms=0 keep_mail=0
+  local php="" ssl_opt=() auth=1 email_opt=() live=0 as_cms=0 keep_mail=0 da_snap=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --php)     validate_php "${2:-}"; php="$2"; shift ;;
@@ -8556,6 +8560,7 @@ cmd_clone() {
       --as-cms)  as_cms=1 ;;         # CMS di un sito statico (mcdx sites convert)
       --email)   email_opt=(--email "${2:-}"); shift ;;
       --mail)    keep_mail=1 ;;      # la copia può inviare email (di norma sono ferme)
+      --from-snap) da_snap="${2:-}"; shift ;;   # da un'istantanea invece che dal sito com'è adesso
       *) die "Opzione sconosciuta: $1" ;;
     esac
     shift
@@ -8564,6 +8569,13 @@ cmd_clone() {
   # ---- sorgente
   load_site "$src"
   local S_D="$D" S_ROOT="$ROOT" S_PUBLIC="$PUBLIC" S_DB="$DB_NAME" S_PHP="$PHP_VER" S_WWW="$WWW" S_INI="${PHP_INI:-}"
+  local S_FILES="${S_ROOT}/" S_DUMP=""
+  if [[ -n "$da_snap" ]]; then
+    local sd; sd="$(snap_resolve "$da_snap")"
+    S_FILES="${sd}/files/"; S_PUBLIC="${sd}/files/public"
+    if [[ -n "$S_DB" ]]; then S_DUMP="${sd}/database.sql.gz"; [[ -f "$S_DUMP" ]] || die "L'istantanea $(basename "$sd") non ha il database."; fi
+    log "Dall'istantanea $(basename "$sd")$( n="$(head -1 "${sd}/nota" 2>/dev/null)"; [[ -n "$n" ]] && echo " (${n})")"
+  fi
   [[ -n "$php" ]] || php="$S_PHP"
   validate_domain "$dst"
   [[ -f "${SITES_DIR}/${dst}.conf" ]] && die "Il sito '${dst}' esiste già."
@@ -8588,7 +8600,7 @@ cmd_clone() {
 
   # ---- file
   log "Copia dei file"
-  rsync -a --delete --exclude /tmp/ --exclude /public/wp-content/cache/ "${S_ROOT}/" "${ROOT}/"
+  rsync -a --delete --exclude /tmp/ --exclude /public/wp-content/cache/ "$S_FILES" "${ROOT}/"
   fix_perms
   # percorsi assoluti nei file di configurazione più comuni
   local f
@@ -8599,8 +8611,12 @@ cmd_clone() {
   # ---- database
   if [[ -n "$S_DB" ]]; then
     log "Copia del database"
-    mysqldump --single-transaction --quick --routines --triggers --events \
-      --default-character-set=utf8mb4 "$S_DB" | mysql --default-character-set=utf8mb4 "$DB_NAME"
+    if [[ -n "$S_DUMP" ]]; then
+      gunzip -c "$S_DUMP" | mysql --default-character-set=utf8mb4 "$DB_NAME" || die "Database dell'istantanea non importato."
+    else
+      mysqldump --single-transaction --quick --routines --triggers --events \
+        --default-character-set=utf8mb4 "$S_DB" | mysql --default-character-set=utf8mb4 "$DB_NAME"
+    fi
   fi
 
   # ---- WordPress: credenziali, indirizzi, indicizzazione

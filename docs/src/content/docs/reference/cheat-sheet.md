@@ -77,6 +77,7 @@ Replace `<domain>` with your site. Every option: `mcdx help` and `mcdx sites` on
 | `mcdx db optimize <domain> \| --all` | clean and compact the database |
 | `mcdx snap <domain> [note]` | snapshot of files and database |
 | `mcdx snap list <domain>` · `snap restore <domain> last` | list / back to the last snapshot |
+| `mcdx snap clone <domain> <id|last> <new-domain>` | a new site from a snapshot (e.g. to try updates on yesterday's copy) |
 | `mcdx snap auto <domain> 1h [--remote]` | automatic snapshots (10m, 30m, 1h, 6h) only when something changed; `--remote` also to the bucket; `off` |
 | `mcdx cache <domain> local on\|off\|purge` | page cache on the server |
 
