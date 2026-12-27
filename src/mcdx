@@ -4745,12 +4745,17 @@ PY
   chown -R "${u}:${u}" "$q"; chmod 750 "$q"; chmod 640 "${q}/static-status.json"
 }
 
-publish_lock() {  # $1 sito; fd 7 già aperto. La coda automatica salta un giro; chi chiede una pubblicazione (comando,
+publish_lock() {  # $1 sito. La coda automatica salta un giro; chi chiede una pubblicazione (comando,
   # pannello, noindex subito dopo un cambio di tema) aspetta che finisca quella in corso, fino a 15 minuti.
-  flock -n 7 && return 0
+  # Una pubblicazione chiamata da dentro un'altra dello stesso sito (prima messa online: nuova copia con l'indirizzo
+  # definitivo) usa il blocco che il processo ha già: prima aspettava sé stessa per 15 minuti.
+  [[ "${MCDX_PUB_LOCK:-}" == "$1" ]] && return 0
+  exec 7>"/run/mcdx-static-${1}.lock"
+  if flock -n 7; then MCDX_PUB_LOCK="$1"; return 0; fi
   [[ "${PUBLISH_NOWAIT:-0}" == 1 ]] && die "Pubblicazione di ${1} già in corso."
   echo "  attendo la pubblicazione di ${1} già in corso…" >&2
   flock -w 900 7 || die "Pubblicazione di ${1} ancora in corso dopo 15 minuti: riprova più tardi."
+  MCDX_PUB_LOCK="$1"
 }
 
 # Pubblica la copia statica del sito $1 (statico). $2 = --force per saltare i controlli
@@ -4762,7 +4767,6 @@ static_publish() {
   [[ -n "$CMS" && -f "${SITES_DIR}/${CMS}.conf" ]] || die "${D}: CMS non collegato."
   local S_D="$D" S_ROOT="$ROOT" S_PUBLIC="$PUBLIC" cms="$CMS" target
   target="$(static_target_url)"
-  exec 7>"/run/mcdx-static-${S_D}.lock"
   publish_lock "$S_D"
 
   # completa o incrementale: solo le pagine toccate, se il CMS le ha elencate e niente tocca tutto il sito
@@ -13892,7 +13896,6 @@ src_publish() {  # mcdx sites publish per i siti con sorgente git/upload
   local site="$1" force="${2:-}" target rel res pages
   load_site "$site"
   target="$(static_target_url)"
-  exec 7>"/run/mcdx-static-${D}.lock"
   publish_lock "$D"
   static_status_write "$D" "in corso" "Pubblicazione in corso" ""
   rel="releases/$(date +%Y%m%d-%H%M%S)"
