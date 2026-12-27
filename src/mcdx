@@ -220,7 +220,7 @@
 #                                    da mcdx-schema.yaml (collezioni e campi, scritti a mano) a keystatic.config.ts
 #    mcdx sites search <dominio> on|off   ricerca nel sito statico (Pagefind, indice a ogni pubblicazione)
 #    mcdx sites noindex <dominio> on|off|status   sito di prova fuori dai motori di ricerca (server e Cloudflare Pages)
-#    mcdx sites shop <dominio> ibrido [--pages carrello,cassa,il-mio-ordine] | off | status
+#    mcdx sites shop <dominio> ibrido [--pages carrello,cassa,il-mio-ordine] [--rest tfa/v1] | off | status
 #                                    negozio WooCommerce ibrido: catalogo statico, carrello e cassa dinamici
 #                                    sullo stesso dominio; challenge e limiti Cloudflare sulla cassa
 #    mcdx sites online <dominio> [server|cloudflare|cloudflare-cache|scaleway]
@@ -493,7 +493,7 @@ site_defaults() {  # valori predefiniti di un sito (non tutti i file li contengo
   SLEEP_AFTER=0; ASLEEP=0; SLEEP_SINCE=0; SLEEP_ARMED=0
   STATIC_SRC=""; GIT_REMOTE=""; GIT_BRANCH=main; BUILD_CMD="npm run build"; BUILD_OUT=dist; EDITOR=""; EDITOR_PORT=""
   FORMS_ENDPOINT=""; FORMS_SITEKEY=""; FORMS_HOST=""; STATIC_SEARCH=0; STATS=0; STATS_ENDPOINT=""
-  SHOP=0; SHOP_PATHS=""; SHOP_AJAX=""
+  SHOP=0; SHOP_PATHS=""; SHOP_AJAX=""; SHOP_REST=""
   CDN=server; SCW_BUCKET=""; SCW_PIPELINE=""; CDN_HOST=""; CDN_FQDN=""; BUNNY_ZONE=""; CFP_PROJECT=""; ONLINE_DOPO=""; CDN_ALTRI=""; CDN_DNS=""; CFP_PREC=""
   S3_PROFILE=""; S3_BUCKET=""; S3_PURGE=""; S3_DIST=""; S3_ACL=""; PLAT_PROJECT=""
   SVILUPPO=0; PRODUZIONE=""; SVILUPPO_DA=""; NOINDEX=0; TAG=""
@@ -538,7 +538,7 @@ save_site() {
     [[ -z "${FORMS_HOST:-}" ]] || printf 'FORMS_HOST=%q\n' "$FORMS_HOST"
     [[ "${STATIC_SEARCH:-0}" != 1 ]] || printf 'STATIC_SEARCH=1\n'
     [[ "${STATS:-0}" != 1 ]] || printf 'STATS=1\nSTATS_ENDPOINT=%q\n' "${STATS_ENDPOINT:-}"
-    [[ "${SHOP:-0}" != 1 ]] || printf 'SHOP=1\nSHOP_PATHS=%q\nSHOP_AJAX=%q\n' "${SHOP_PATHS:-}" "${SHOP_AJAX:-}"
+    [[ "${SHOP:-0}" != 1 ]] || printf 'SHOP=1\nSHOP_PATHS=%q\nSHOP_AJAX=%q\nSHOP_REST=%q\n' "${SHOP_PATHS:-}" "${SHOP_AJAX:-}" "${SHOP_REST:-}"
     [[ "${CDN:-server}" != scaleway ]] || printf 'CDN=scaleway\nSCW_BUCKET=%q\nSCW_PIPELINE=%q\nCDN_HOST=%q\nCDN_FQDN=%q\n' \
       "${SCW_BUCKET:-}" "${SCW_PIPELINE:-}" "${CDN_HOST:-}" "${CDN_FQDN:-}"
     [[ "${CDN:-server}" != bunny ]] || printf 'CDN=bunny\nBUNNY_ZONE=%q\nCDN_HOST=%q\nCDN_FQDN=%q\nBUNNY_STORAGE=%q\nBUNNY_STORAGE_ID=%q\nBUNNY_STORAGE_KEY=%q\nBUNNY_STORAGE_HOST=%q\n' \
@@ -1050,6 +1050,7 @@ nginx_shop() {  # sito statico caricato in modalità negozio ibrido (mcdx sites 
     if (\$request_method = POST) { set \$mcdx_wp 1; }
     if (\$uri ~ "^$(shop_regex)(/|\$)") { set \$mcdx_wp 1; }
     if (\$uri ~ "^/(wp-json/wc/store/|wc-api/)") { set \$mcdx_wp 1; }
+$([[ -n "${SHOP_REST:-}" ]] && printf '    if ($uri ~ "^/wp-json/(%s)/") { set $mcdx_wp 1; }   # API REST consentite (mcdx sites shop --rest)\n' "$(shop_rest_regex)" || true)
     if (\$args ~ "(^|&)(add-to-cart|wc-ajax|wc-api)=") { set \$mcdx_wp 1; }
     if (\$uri ~ "^/_mcdx/") { set \$mcdx_wp 0; }
     if (\$request_method != GET) { set \$mcdx_stock 0; }
@@ -1298,6 +1299,7 @@ apache_shop() {  # sito statico caricato in modalità negozio ibrido (mcdx sites
     RewriteCond %{REQUEST_METHOD} =POST [OR]
     RewriteCond %{REQUEST_URI} ^$(shop_regex)(/|\$) [OR]
     RewriteCond %{REQUEST_URI} ^/(wp-json/wc/store/|wc-api/) [OR]
+$([[ -n "${SHOP_REST:-}" ]] && printf '    RewriteCond %%{REQUEST_URI} ^/wp-json/(%s)/ [OR]\n' "$(shop_rest_regex)" || true)
     RewriteCond %{QUERY_STRING} (^|&)(add-to-cart|wc-ajax|wc-api)=
     RewriteRule ^ /__mcdx_wp/index.php [PT,L]
     # file di WordPress che le pagine del negozio usano (script, stili, immagini): sola lettura
@@ -6979,6 +6981,10 @@ shop_rename() {  # sul CMS caricato: $1 = "carrello,cassa,account" → nuovi ind
   done
 }
 
+shop_rest_regex() {  # SHOP_REST "tfa/v1,altro/v2" → "tfa/v1|altro/v2" (già validato)
+  tr ',' '|' <<<"${SHOP_REST:-}"
+}
+
 shop_plugin() {  # sul CMS caricato: on <indirizzo pubblico> | off
   local f="${PUBLIC}/wp-content/mu-plugins/mcdx-shop.php"
   if [[ "$1" == off ]]; then rm -f "$f"; return 0; fi
@@ -7045,14 +7051,17 @@ shop_cf() {  # sul sito statico caricato: challenge, limite e cache su Cloudflar
 }
 
 cmd_static_shop() {
-  [[ $# -ge 1 ]] || die "Uso: mcdx sites shop <dominio> ibrido [--pages carrello,cassa,account] [--ajax azione1,azione2|none] | off | status"
-  local site="${1,,}" sub="${2:-status}" pages="" ajax="-" installa=0; shift; [[ $# -gt 0 ]] && shift
+  [[ $# -ge 1 ]] || die "Uso: mcdx sites shop <dominio> ibrido [--pages carrello,cassa,account] [--ajax azione1,azione2|none] [--rest namespace/v1,…|none] | off | status"
+  local site="${1,,}" sub="${2:-status}" pages="" ajax="-" rest="-" installa=0; shift; [[ $# -gt 0 ]] && shift
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --install|--installa) installa=1 ;;   # negozio nuovo: installa WooCommerce nel CMS (in italiano, euro, Italia)
       --pagine|--pages) pages="${2:-}"; shift ;;
       --ajax) ajax="${2:-}"; shift
               [[ "$ajax" == none || "$ajax" =~ ^[A-Za-z0-9_]+(,[A-Za-z0-9_]+)*$ ]] || die "--ajax: nomi di azioni separati da virgole (es. bwp_filter_products_callback), oppure none" ;;
+      --rest) rest="${2:-}"; shift   # API REST di un plugin del negozio raggiungibili dal dominio pubblico (es. tfa/v1)
+              [[ "$rest" == none || "$rest" =~ ^[a-z0-9-]+/v[0-9]+(,[a-z0-9-]+/v[0-9]+)*$ ]] || die "--rest: namespace REST separati da virgole (es. tfa/v1), oppure none"
+              [[ "$rest" != *wp/v2* ]] || die "--rest: wp/v2 non si apre sul dominio pubblico (utenti, bozze…)." ;;
       *) die "Opzione sconosciuta: $1" ;;
     esac
     shift
@@ -7065,6 +7074,8 @@ cmd_static_shop() {
   target="$(static_target_url)"
   [[ "$ajax" == - ]] && ajax="${SHOP_AJAX:-}"
   [[ "$ajax" == none ]] && ajax=""
+  [[ "$rest" == - ]] && rest="${SHOP_REST:-}"
+  [[ "$rest" == none ]] && rest=""
   case "$sub" in
     ibrido|hybrid|on)
       load_site "$cms"
@@ -7096,12 +7107,13 @@ cmd_static_shop() {
       shop_dirty
       local suggerite; suggerite="$(shop_ajax_scan 2>/dev/null || true)"
       load_site "$site"
-      SHOP=1; SHOP_PATHS="$paths"; SHOP_AJAX="$ajax"; save_site
+      SHOP=1; SHOP_PATHS="$paths"; SHOP_AJAX="$ajax"; SHOP_REST="$rest"; save_site
       write_vhost active; reload_web
       log "${D}: negozio ibrido attivo"
       echo "  dinamiche (da ${cms}): ${paths}, notifiche di pagamento (wc-api), aggiunte al carrello e invii" >&2
       echo "  tutto il resto è statico; wp-login, xmlrpc, wp-admin e wp-json (tranne il carrello) rispondono 404" >&2
       [[ -n "$ajax" ]] && echo "  AJAX consentito dal dominio pubblico: ${ajax}" >&2
+      [[ -n "$rest" ]] && echo "  API REST consentite dal dominio pubblico: ${rest}" >&2
       local bloccate; bloccate="$(tr ',' '\n' <<<"$suggerite" | grep -vxF -f <(tr ',' '\n' <<<"${ajax:-_}") | paste -sd, - || true)"
       if [[ -n "$bloccate" ]]; then
         echo "  Il tema usa anche queste azioni AJAX, bloccate sul dominio pubblico: ${bloccate}" >&2
