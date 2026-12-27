@@ -188,6 +188,7 @@
 #    mcdx sites blocks <template> [<file.json>]   i mattoni di MCDX Pages ricavati dalle sezioni del template
 #    mcdx sites roles <template>        ruolo di ogni pagina: homepage, pagina interna, articolo, elenco, categoria, speciale
 #    mcdx sites theme <dominio> <cartella>   installa nel WordPress del sito un tema generato con mcdx sites template --wordpress
+#    mcdx sites theme <dominio> --from-template <zip>   sito HTML che diventa il tema, oppure tema WordPress già fatto
 #    mcdx sites where <dominio>          come pubblicare il sito dal computer (lo usa mcdx sul computer: mcdx push)
 #    mcdx sites build <dominio> ["<comando>"] [--out dist]   come si compila il progetto (default: npm run build)
 #    mcdx sites template --mcdx-mood <uscita> [--wordpress]   sito di partenza con MCDX Mood e i suoi mattoni (senza template)
@@ -5864,7 +5865,7 @@ cmd_sg_tema() {  # mcdx sites theme <dominio>|<nome> <cartella>|--mcdx-mood: ins
     return 0
   fi
   if [[ "$2" == --from-template ]]; then   # uno zip con un sito HTML: diventa il tema del CMS (pannello, nuovo sito)
-    [[ -f "${3:-}" ]] || die "Uso: mcdx sites theme <dominio> --from-template <template.zip> [--name \"Nome\"]"
+    [[ -f "${3:-}" ]] || die "Uso: mcdx sites theme <dominio> --from-template <template.zip|tema-wordpress.zip> [--name \"Nome\"]"
     local zip="$3" nome="" dir tmp src
     [[ "${4:-}" == --name || "${4:-}" == --nome ]] && nome="${5:-}"
     dir="$(sg_tools_dir)"; sg_python
@@ -5890,8 +5891,29 @@ for i in infos:
     with zf.open(i) as a, open(out, "wb") as b:
         b.write(a.read())
 PYEOF
+    # uno zip con un tema WordPress già fatto (style.css con «Theme Name:»): si installa e si attiva così com'è
+    local wpt; wpt="$(find "$tmp/t" -maxdepth 3 -name style.css -not -path '*/node_modules/*' -printf '%d %h\n' 2>/dev/null | sort -n \
+      | while read -r _ dd; do grep -qiE '^[[:space:]*/]*Theme Name:' "$dd/style.css" && { echo "$dd"; break; }; done)"
+    if [[ -n "$wpt" ]]; then
+      local slug; slug="$(basename "$wpt")"
+      [[ "$wpt" == "$tmp/t" ]] && slug="$(basename "$zip" .zip | sed -E 's/-[0-9]+(\.[0-9]+)*$//')"
+      slug="$(tr 'A-Z' 'a-z' <<<"$slug" | tr -c 'a-z0-9_-' '-' | sed -E 's/-+/-/g; s/^-|-$//g')"
+      [[ -n "$slug" ]] || slug=tema
+      [[ -f "$wpt/index.php" ]] || { rm -rf "$tmp"; die "Tema WordPress senza index.php: zip non valido."; }
+      log "Tema WordPress ${slug} (dallo zip)"
+      mkdir -p "$wpdir/wp-content/themes/$slug"
+      rsync -a --delete --exclude 'node_modules/' --exclude '.git/' "$wpt/" "$wpdir/wp-content/themes/$slug/"
+      local ownwp; ownwp="$(stat -c %U "$wpdir/wp-config.php")"
+      chown -R "${ownwp}:www-data" "$wpdir/wp-content/themes/$slug"; chmod -R g+rX "$wpdir/wp-content/themes/$slug"
+      rm -rf "$tmp"
+      wp --path="$wpdir" --allow-root theme activate "$slug" >/dev/null || die "Tema ${slug} copiato ma non attivato: controlla in Aspetto → Temi."
+      grep -qiE '^[[:space:]*/]*(Requires Plugins|Description):.*(plugin|woocommerce)' "$wpdir/wp-content/themes/$slug/style.css" \
+        && echo "  Il tema chiede dei plugin: guarda la descrizione in Aspetto → Temi." >&2
+      log "${D}: tema WordPress ${slug} installato e attivato in ${wpdir}"
+      return 0
+    fi
     src="$(find "$tmp/t" -maxdepth 4 -name index.html -not -path '*/node_modules/*' -printf '%d %h\n' 2>/dev/null | sort -n | head -1 | cut -d' ' -f2-)"
-    [[ -n "$src" ]] || { rm -rf "$tmp"; die "Nello zip non c'è un index.html."; }
+    [[ -n "$src" ]] || { rm -rf "$tmp"; die "Nello zip non c'è né un sito HTML (index.html) né un tema WordPress (style.css con Theme Name)."; }
     if grep -rqiE "ThemeForest|Envato|CodeCanyon|All rights reserved|commercial license" --include='*.css' --include='*.html' --include='*.txt' "$src" 2>/dev/null; then
       warn "Il template sembra commerciale (ThemeForest, Envato o «All rights reserved»): verifica la licenza prima di usarlo per un cliente."
     fi
