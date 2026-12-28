@@ -654,6 +654,21 @@ EOF
 }
 
 # ----------------------------------------------------------------- Nginx
+robots_protetto() {  # $1 = auth_request|auth_basic: robots.txt fuori dalla protezione, "non passare" per tutti
+  # tranne il server stesso, che per la copia statica legge quello vero (sitemap dei plugin SEO)
+  cat <<EOF
+    location = /robots.txt {
+        $1 off;
+        default_type text/plain;
+        add_header X-Robots-Tag "noindex, nofollow" always;
+        error_page 418 = @mcdx_robots;
+        if (\$remote_addr ~ "^(127\.0\.0\.1|::1)\$") { return 418; }
+        return 200 "User-agent: *\nDisallow: /\n";
+    }
+    location @mcdx_robots { try_files \$uri /index.php?\$args; }
+EOF
+}
+
 nginx_body() {  # $1 = active | suspended | sleep
   local auth=0 acme_auth=""
   [[ "$1" == active && -f "$AUTH_FILE" ]] && auth=1
@@ -733,6 +748,7 @@ EOF
     error_page 401 =302 \$mcdx_redirect;
     add_header X-Robots-Tag "noindex, nofollow" always;
 EOF
+      robots_protetto auth_request
     fi
   elif [[ "$1" != suspended && "${ACCESS:-0}" == 1 ]]; then
     cat <<EOF
@@ -755,6 +771,7 @@ EOF
     auth_basic_user_file ${AUTH_FILE};
     add_header X-Robots-Tag "noindex, nofollow" always;
 EOF
+    robots_protetto auth_basic
   fi
   if [[ ( "${SVILUPPO:-0}" == 1 || "${NOINDEX:-0}" == 1 ) && $auth == 0 && "${ACCESS:-0}" != 1 && ( "${AUTHELIA:-0}" != 1 || "${AUTHELIA_SCOPE:-}" == admin ) ]]; then
     cat <<EOF
