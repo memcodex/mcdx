@@ -6839,11 +6839,14 @@ online_json() {  # sul sito statico caricato, per il pannello: dove è online e 
   ( bunny_load ) >/dev/null 2>&1 && disp+=(bunny bunny-eu)
   ( plat_load vercel ) >/dev/null 2>&1 && disp+=(vercel)
   ( plat_load netlify ) >/dev/null 2>&1 && disp+=(netlify)
+  # negozio ibrido: carrello e cassa restano sul server, il catalogo può stare solo qui, nella cache di Cloudflare o su Pages
+  if [[ "${SHOP:-0}" == 1 ]]; then local k t=(); for k in "${disp[@]}"; do [[ " server cloudflare-cache cloudflare " == *" $k "* ]] && t+=("$k"); done; disp=("${t[@]}"); fi
   local pubblicato=0; [[ -f "$(readlink -f "$PUBLIC" 2>/dev/null)/index.html" ]] && pubblicato=1
-  printf '{"format":1,"mcdx":%s,"domain":%s,"online":%s,"detail":%s,"url":%s,"host":%s,"pending":%s,"published":%s,"available":%s,"eu_only":%s}\n' \
+  printf '{"format":1,"mcdx":%s,"domain":%s,"online":%s,"detail":%s,"url":%s,"host":%s,"pending":%s,"published":%s,"available":%s,"eu_only":%s,"shop":%s,"shop_origin":%s}\n' \
     "$(json_str "$MCDX_VERSION")" "$(json_str "$D")" "$(json_str "$att")" "$(json_str "$(online_dove)")" "$(json_str "$(static_target_url)")" \
     "$(json_or_null "${CDN_HOST:-}")" "$(json_or_null "${ONLINE_DOPO:-}")" "$(json_bool "$pubblicato")" \
-    "$(IFS=,; json_list "${disp[*]}")" "$(json_bool "$(dati_ue 2>/dev/null && echo 1)")"
+    "$(IFS=,; json_list "${disp[*]}")" "$(json_bool "$(dati_ue 2>/dev/null && echo 1)")" \
+    "$(json_bool "$([[ "${SHOP:-0}" == 1 ]] && echo 1)")" "$(json_or_null "${SHOP_ORIGIN:-}")"
 }
 
 cmd_static_online() {  # mcdx sites online <dominio> [server|cloudflare|cloudflare-cache|scaleway]
