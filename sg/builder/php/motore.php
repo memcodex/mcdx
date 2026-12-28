@@ -59,7 +59,13 @@ function mcdx_componi($modello, $dati, $risolvi = null) {
         }
         return $out;
     };
-    return $giro(mcdx_motore_analizza($modello), [$dati ?: []]);
+    return mcdx_senza_link_vuoti($giro(mcdx_motore_analizza($modello), [$dati ?: []]));
+}
+
+// un link lasciato senza indirizzo (campo «… – indirizzo» vuoto) resta testo: niente link alla pagina stessa
+function mcdx_senza_link_vuoti($html) {
+    if (strpos($html, 'href=""') === false) return $html;
+    return preg_replace('#<a\b([^>]*?)\s+href=""([^>]*)>((?:(?!</?a\b).)*)</a>#is', '<span$1$2>$3</span>', $html);
 }
 
 // ---- mattone video: file del sito, oppure YouTube/Vimeo caricati solo al clic

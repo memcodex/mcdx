@@ -188,7 +188,14 @@ def componi(modello, dati, risolvi=lambda v: v):
                 if v in (None, "", False, 0) or v == []:
                     out.append(giro(n[2], contesti))
         return "".join(out)
-    return giro(_analizza(modello), [dati])
+    return senza_link_vuoti(giro(_analizza(modello), [dati]))
+
+
+def senza_link_vuoti(h):
+    """un link lasciato senza indirizzo resta testo (come in motore.php)"""
+    if 'href=""' not in h:
+        return h
+    return re.sub(r'<a\b([^>]*?)\s+href=""([^>]*)>((?:(?!</?a\b).)*)</a>', r'<span\1\2>\3</span>', h, flags=re.S | re.I)
 
 
 # ---------------------------------------------------------------- estrazione dei campi
