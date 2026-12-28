@@ -6825,6 +6825,17 @@ online_dove() {  # sul sito caricato: dove è online adesso
   esac
 }
 
+online_disponibili() {  # destinazioni con l'account configurato su questo server (separate da spazi)
+  local disp=(server)
+  if ( cf_unified_load ) >/dev/null 2>&1; then disp+=(cloudflare-cache cloudflare); fi
+  [[ -f "$SCW_CONF" ]] && disp+=(scaleway)
+  edge_presenti >/dev/null 2>&1 && disp+=(edge)
+  ( bunny_load ) >/dev/null 2>&1 && disp+=(bunny bunny-eu)
+  ( plat_load vercel ) >/dev/null 2>&1 && disp+=(vercel)
+  ( plat_load netlify ) >/dev/null 2>&1 && disp+=(netlify)
+  echo "${disp[*]}"
+}
+
 online_json() {  # sul sito statico caricato, per il pannello: dove è online e dove può andare (account già configurati)
   local att disp=(server) cf=0
   case "${CDN:-server}" in
@@ -6832,13 +6843,7 @@ online_json() {  # sul sito statico caricato, per il pannello: dove è online e 
     bunny) att=bunny ;;
     *) if [[ "${STATIC_CACHE:-0}" == 1 ]]; then att=cloudflare-cache; else att=server; fi ;;
   esac
-  ( cf_unified_load ) >/dev/null 2>&1 && cf=1
-  [[ $cf == 1 ]] && disp+=(cloudflare-cache cloudflare)
-  [[ -f "$SCW_CONF" ]] && disp+=(scaleway)
-  edge_presenti >/dev/null 2>&1 && disp+=(edge)
-  ( bunny_load ) >/dev/null 2>&1 && disp+=(bunny bunny-eu)
-  ( plat_load vercel ) >/dev/null 2>&1 && disp+=(vercel)
-  ( plat_load netlify ) >/dev/null 2>&1 && disp+=(netlify)
+  read -ra disp <<< "$(online_disponibili)"
   # negozio ibrido: carrello e cassa restano sul server, il catalogo può stare solo qui, nella cache di Cloudflare o su Pages
   if [[ "${SHOP:-0}" == 1 ]]; then local k t=(); for k in "${disp[@]}"; do [[ " server cloudflare-cache cloudflare " == *" $k "* ]] && t+=("$k"); done; disp=("${t[@]}"); fi
   local pubblicato=0; [[ -f "$(readlink -f "$PUBLIC" 2>/dev/null)/index.html" ]] && pubblicato=1
@@ -6851,6 +6856,13 @@ online_json() {  # sul sito statico caricato, per il pannello: dove è online e 
 
 cmd_static_online() {  # mcdx sites online <dominio> [server|cloudflare|cloudflare-cache|scaleway]
   [[ $# -ge 1 ]] || die "Uso: mcdx sites online <dominio> [${ONLINE_DEST// /|}]"
+  if [[ "$1" == --available ]]; then   # per il pannello («Nuovo sito»): dove può andare un sito nuovo
+    local disp; read -ra disp <<< "$(online_disponibili)"
+    if [[ "$MCDX_JSON" == 1 ]]; then
+      printf '{"format":1,"available":%s,"eu_only":%s}\n' "$(IFS=,; json_list "${disp[*]}")" "$(json_bool "$(dati_ue 2>/dev/null && echo 1)")"
+    else echo "${disp[*]}"; fi
+    return 0
+  fi
   local d; d="$(sg_risolvi "$1")"
   load_site "$d"
   [[ "$TYPE" == static ]] || die "${D}: la scelta vale per i siti statici (per WordPress: mcdx cache ${D} on)."
