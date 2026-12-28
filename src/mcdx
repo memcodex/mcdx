@@ -6398,7 +6398,10 @@ shop_pages_files() {  # $1 cartella da caricare su Pages: _worker.js e _routes.j
   conf="$(python3 -c 'import json,sys; print(json.dumps({"origine":sys.argv[1],"chiave":sys.argv[2],"pagine":sys.argv[3],"rest":sys.argv[4],"ajax":sys.argv[5]=="1"}))' \
     "$SHOP_ORIGIN" "$SHOP_ORIGIN_KEY" "$(shop_regex)" "$(shop_rest_regex)" "$([[ -n "${SHOP_AJAX:-}" ]] && echo 1 || echo 0)")"
   shop_worker_js | python3 -c 'import sys; print(sys.stdin.read().replace("__CONF__", sys.argv[1]), end="")' "$conf" > "$1/_worker.js"
-  python3 - "$1/_routes.json" "${SHOP_PATHS:-}" "${SHOP_AJAX:-}" <<'PYEOF'
+  # la pagina del negozio (catalogo) riceve le ricerche dei moduli (?s=): il programma deve girarle al server
+  local negozio
+  negozio="$( load_site "$CMS" 2>/dev/null && wp_site eval '$id = (int) get_option("woocommerce_shop_page_id"); if ($id > 0 && get_post_status($id) === "publish") echo wp_make_link_relative(get_permalink($id));' 2>/dev/null )" || negozio=""
+  python3 - "$1/_routes.json" "${SHOP_PATHS:-} ${negozio}" "${SHOP_AJAX:-}" <<'PYEOF'
 import json, sys
 inc = ["/", "/wp-json/*", "/wc-api/*", "/wp-content/plugins/*", "/wp-includes/*"]
 for p in sys.argv[2].split():
