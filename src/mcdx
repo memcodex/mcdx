@@ -228,6 +228,7 @@
 #                                    il server con le pagine nella cache di Cloudflare; Scaleway Edge Services (UE).
 #                                    Anche alla creazione e in produzione: sg create|promote … --online <destinazione>
 #    mcdx sites cdn <dominio> cloudflare [--host www.dominio]   sito statico su Cloudflare Pages (il server lo genera e lo carica)
+#                                    negozio ibrido: catalogo su Pages, carrello e cassa girati al server [--nome-origine origine.dominio]
 #    mcdx edge add <nome> root@<ip> | remove <nome> | list | sync | cloud-init   [sperimentale]
 #                                    VPS edge con la copia dei siti statici (--online edge); se un edge non risponde,
 #                                    il DNS manda al server di produzione. Tutto in UE, senza bilanciatore
@@ -493,7 +494,7 @@ site_defaults() {  # valori predefiniti di un sito (non tutti i file li contengo
   SLEEP_AFTER=0; ASLEEP=0; SLEEP_SINCE=0; SLEEP_ARMED=0
   STATIC_SRC=""; GIT_REMOTE=""; GIT_BRANCH=main; BUILD_CMD="npm run build"; BUILD_OUT=dist; EDITOR=""; EDITOR_PORT=""
   FORMS_ENDPOINT=""; FORMS_SITEKEY=""; FORMS_HOST=""; STATIC_SEARCH=0; STATS=0; STATS_ENDPOINT=""
-  SHOP=0; SHOP_PATHS=""; SHOP_AJAX=""; SHOP_REST=""
+  SHOP=0; SHOP_PATHS=""; SHOP_AJAX=""; SHOP_REST=""; SHOP_ORIGIN=""; SHOP_ORIGIN_KEY=""
   CDN=server; SCW_BUCKET=""; SCW_PIPELINE=""; CDN_HOST=""; CDN_FQDN=""; BUNNY_ZONE=""; CFP_PROJECT=""; ONLINE_DOPO=""; CDN_ALTRI=""; CDN_DNS=""; CFP_PREC=""
   S3_PROFILE=""; S3_BUCKET=""; S3_PURGE=""; S3_DIST=""; S3_ACL=""; PLAT_PROJECT=""
   SVILUPPO=0; PRODUZIONE=""; SVILUPPO_DA=""; NOINDEX=0; TAG=""
@@ -538,7 +539,7 @@ save_site() {
     [[ -z "${FORMS_HOST:-}" ]] || printf 'FORMS_HOST=%q\n' "$FORMS_HOST"
     [[ "${STATIC_SEARCH:-0}" != 1 ]] || printf 'STATIC_SEARCH=1\n'
     [[ "${STATS:-0}" != 1 ]] || printf 'STATS=1\nSTATS_ENDPOINT=%q\n' "${STATS_ENDPOINT:-}"
-    [[ "${SHOP:-0}" != 1 ]] || printf 'SHOP=1\nSHOP_PATHS=%q\nSHOP_AJAX=%q\nSHOP_REST=%q\n' "${SHOP_PATHS:-}" "${SHOP_AJAX:-}" "${SHOP_REST:-}"
+    [[ "${SHOP:-0}" != 1 ]] || printf 'SHOP=1\nSHOP_PATHS=%q\nSHOP_AJAX=%q\nSHOP_REST=%q\nSHOP_ORIGIN=%q\nSHOP_ORIGIN_KEY=%q\n' "${SHOP_PATHS:-}" "${SHOP_AJAX:-}" "${SHOP_REST:-}" "${SHOP_ORIGIN:-}" "${SHOP_ORIGIN_KEY:-}"
     [[ "${CDN:-server}" != scaleway ]] || printf 'CDN=scaleway\nSCW_BUCKET=%q\nSCW_PIPELINE=%q\nCDN_HOST=%q\nCDN_FQDN=%q\n' \
       "${SCW_BUCKET:-}" "${SCW_PIPELINE:-}" "${CDN_HOST:-}" "${CDN_FQDN:-}"
     [[ "${CDN:-server}" != bunny ]] || printf 'CDN=bunny\nBUNNY_ZONE=%q\nCDN_HOST=%q\nCDN_FQDN=%q\nBUNNY_STORAGE=%q\nBUNNY_STORAGE_ID=%q\nBUNNY_STORAGE_KEY=%q\nBUNNY_STORAGE_HOST=%q\n' \
@@ -995,6 +996,7 @@ EOF
       echo
       nginx_body "$1"
       echo "}"
+      [[ "$1" == active ]] && shop_origin_vhost
     else
       cat <<EOF
 server {
@@ -1007,6 +1009,42 @@ EOF
       echo "}"
     fi
   } > "$VHOST"
+}
+
+shop_origin_vhost() {  # negozio ibrido su Cloudflare Pages: il nome di origine a cui Pages gira carrello e cassa
+  [[ "${SHOP:-0}" == 1 && -n "${CMS:-}" && -n "${SHOP_ORIGIN:-}" && -n "${SHOP_ORIGIN_KEY:-}" ]] || return 0
+  local pub="${CDN_HOST:-$D}"
+  cat <<EOF
+
+# Origine del negozio ibrido (${SHOP_ORIGIN}): solo le richieste del programma di Pages (con la chiave),
+# solo carrello, cassa, API consentite e file di WordPress; il resto è 404
+server {
+    listen 80;
+$(ipv6_listen 80)
+    server_name ${SHOP_ORIGIN};
+    location ^~ /.well-known/acme-challenge/ { root ${PUBLIC}; try_files \$uri =404; }
+    location / { return 404; }
+}
+EOF
+  [[ -f "/etc/letsencrypt/live/${SHOP_ORIGIN}/fullchain.pem" ]] || return 0
+  cat <<EOF
+server {
+$(ssl_listen)
+    server_name ${SHOP_ORIGIN};
+    ssl_certificate     /etc/letsencrypt/live/${SHOP_ORIGIN}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/${SHOP_ORIGIN}/privkey.pem;
+    # l'indirizzo vero del visitatore lo manda il programma di Pages (senza la chiave la richiesta è rifiutata)
+    real_ip_header X-Mcdx-Client;
+    set_real_ip_from 0.0.0.0/0;
+    set_real_ip_from ::/0;
+    if (\$http_x_mcdx_origine != "${SHOP_ORIGIN_KEY}") { return 403; }
+EOF
+  SHOP_PUBHOST="$pub" nginx_shop
+  cat <<EOF
+    location / { return 404; }
+    location ~* \.(css|js|jpg|jpeg|png|gif|webp|avif|svg|ico|woff2?|ttf)\$ { try_files /mcdx-nessun-file @mcdx_wpfiles; }
+}
+EOF
 }
 
 shop_regex() {  # indirizzi delle pagine di WooCommerce del sito caricato → (/carrello|/cassa|...)
@@ -1043,6 +1081,7 @@ nginx_shop() {  # sito statico caricato in modalità negozio ibrido (mcdx sites 
 
     # Negozio ibrido (mcdx sites shop): carrello, cassa, account e pagamenti da WooCommerce (${CMS}).
     # Esegue solo index.php del CMS; wp-login, xmlrpc, wp-admin e il resto di wp-json restano 404.
+    set \$mcdx_pubhost ${SHOP_PUBHOST:-\$host};   # per WordPress il nome pubblico (anche quando arriva da Pages al nome di origine)
     set \$mcdx_wp 0;
     set \$mcdx_stock 0;
     if (\$uri = "/wp-json/wc/store/v1/products") { set \$mcdx_stock 1; }
@@ -1065,6 +1104,8 @@ $(if [[ -n "${SHOP_AJAX:-}" ]]; then cat <<AJ
         limit_req zone=mcdx_shop burst=20 nodelay;
         limit_req_status 429;
         include fastcgi_params;
+        fastcgi_param HTTP_HOST       \$mcdx_pubhost;
+        fastcgi_param SERVER_NAME     \$mcdx_pubhost;
         fastcgi_param SCRIPT_FILENAME ${cpub}/wp-admin/admin-ajax.php;
         fastcgi_param SCRIPT_NAME     /wp-admin/admin-ajax.php;
         fastcgi_param DOCUMENT_ROOT   ${cpub};
@@ -1082,6 +1123,8 @@ fi)
         limit_req zone=mcdx_shop burst=30 nodelay;
         limit_req_status 429;
         include fastcgi_params;
+        fastcgi_param HTTP_HOST       \$mcdx_pubhost;
+        fastcgi_param SERVER_NAME     \$mcdx_pubhost;
         fastcgi_param SCRIPT_FILENAME ${cpub}/index.php;
         fastcgi_param SCRIPT_NAME     /index.php;
         fastcgi_param DOCUMENT_ROOT   ${cpub};
@@ -1105,6 +1148,8 @@ fi)
         limit_req zone=mcdx_shop burst=30 nodelay;   # limite per indirizzo, anche senza Cloudflare
         limit_req_status 429;
         include fastcgi_params;
+        fastcgi_param HTTP_HOST       \$mcdx_pubhost;
+        fastcgi_param SERVER_NAME     \$mcdx_pubhost;
         fastcgi_param SCRIPT_FILENAME ${cpub}/index.php;
         fastcgi_param SCRIPT_NAME     /index.php;
         fastcgi_param DOCUMENT_ROOT   ${cpub};
@@ -6266,6 +6311,7 @@ PYEOF
       [[ "${CDN_HOST:-}" == "$CDN_FQDN" || -z "${CDN_HOST:-}" ]] || printf 'https://*.%s/*\n  X-Robots-Tag: noindex, nofollow\n' "$CDN_FQDN"
     } > "${stage}/_headers.nuovo" && mv "${stage}/_headers.nuovo" "${stage}/_headers"
   fi
+  shop_pages_files "$stage" || return 1
   ensure_wrangler || return 1
   # niente statistiche a Cloudflare da wrangler; configurazione e cache di wrangler nella cartella del sito
   if CLOUDFLARE_API_TOKEN="$CF_TOKEN" CLOUDFLARE_ACCOUNT_ID="$CF_ACCOUNT" WRANGLER_SEND_METRICS=false HOME="${ROOT}/cfpages" \
@@ -6276,6 +6322,118 @@ PYEOF
   fi
   tail -n 8 "${ROOT}/cfpages/ultimo.log" >&2
   return 1
+}
+
+shop_worker_js() {  # negozio ibrido su Pages: il programma che gira al server le richieste dinamiche (Pages Functions, _worker.js)
+  cat <<'JSEOF'
+// Generato da mcdx (negozio ibrido su Cloudflare Pages): le pagine del catalogo arrivano da Pages; carrello, cassa,
+// ricerca, disponibilità e pagamenti vanno al server (nome di origine, con la chiave). Se il server non risponde
+// il catalogo resta consultabile e chi prova a comprare vede un avviso.
+const C = __CONF__;
+const PAGINE = new RegExp("^" + C.pagine + "(/|$)");
+const REST = C.rest ? new RegExp("^/wp-json/(" + C.rest + ")/") : null;
+
+function dinamica(req, u) {
+  if (u.pathname.startsWith("/_mcdx/")) return false;
+  if (req.method !== "GET" && req.method !== "HEAD") return true;
+  if (u.searchParams.get("s")) return true;
+  if (PAGINE.test(u.pathname)) return true;
+  if (/^\/(wp-json\/wc\/store\/|wc-api\/)/.test(u.pathname)) return true;
+  if (REST && REST.test(u.pathname)) return true;
+  if (/(^|&)(add-to-cart|wc-ajax|wc-api)=/.test(u.search.slice(1))) return true;
+  if (C.ajax && u.pathname === "/wp-admin/admin-ajax.php") return true;
+  return false;
+}
+
+function fuori(u) {
+  const json = u.pathname.startsWith("/wp-json/") || u.pathname.startsWith("/wc-api/") || u.searchParams.has("wc-ajax");
+  if (json) return new Response(JSON.stringify({ code: "mcdx_non_disponibile", message: "Servizio momentaneamente non disponibile" }),
+    { status: 503, headers: { "Content-Type": "application/json", "Retry-After": "120", "Cache-Control": "no-store" } });
+  const html = `<!doctype html><html lang="it"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>Momentaneamente non disponibile</title>
+<body style="font-family:system-ui,sans-serif;max-width:560px;margin:15vh auto;padding:0 20px;line-height:1.5;color:#222">
+<h1 style="font-size:24px">Carrello e cassa momentaneamente non disponibili</h1>
+<p>Stiamo lavorando per ripristinarli: riprova tra qualche minuto. Il catalogo resta consultabile.</p>
+<p><a href="/">Torna al catalogo</a></p></body></html>`;
+  return new Response(html, { status: 503, headers: { "Content-Type": "text/html; charset=utf-8", "Retry-After": "120", "Cache-Control": "no-store" } });
+}
+
+async function inoltra(req, u) {
+  const h = new Headers(req.headers);
+  h.delete("host");
+  h.set("X-Mcdx-Origine", C.chiave);
+  h.set("X-Mcdx-Client", req.headers.get("CF-Connecting-IP") || "");
+  h.set("X-Forwarded-Proto", "https");
+  h.set("X-Forwarded-Host", u.host);
+  let r;
+  try {
+    r = await fetch("https://" + C.origine + u.pathname + u.search, {
+      method: req.method, headers: h, redirect: "manual",
+      body: req.method === "GET" || req.method === "HEAD" ? undefined : req.body,
+    });
+  } catch (e) { return fuori(u); }
+  if ([502, 503, 504, 520, 521, 522, 523, 524, 525, 526].includes(r.status)) return fuori(u);
+  const out = new Response(r.body, r);
+  const loc = out.headers.get("Location");
+  if (loc) out.headers.set("Location", loc.split("https://" + C.origine).join("https://" + u.host));
+  return out;
+}
+
+export default {
+  async fetch(req, env) {
+    const u = new URL(req.url);
+    if (dinamica(req, u)) return inoltra(req, u);
+    const r = await env.ASSETS.fetch(req);
+    // file di WordPress usati da carrello e cassa che la copia statica non ha (script e stili dei blocchi)
+    if (r.status === 404 && /^\/wp-(content|includes)\//.test(u.pathname)) return inoltra(req, u);
+    return r;
+  },
+};
+JSEOF
+}
+
+shop_pages_files() {  # $1 cartella da caricare su Pages: _worker.js e _routes.json (il programma gira solo dove serve)
+  [[ "${SHOP:-0}" == 1 && -n "${SHOP_ORIGIN:-}" && -n "${SHOP_ORIGIN_KEY:-}" ]] || return 0
+  local conf
+  conf="$(python3 -c 'import json,sys; print(json.dumps({"origine":sys.argv[1],"chiave":sys.argv[2],"pagine":sys.argv[3],"rest":sys.argv[4],"ajax":sys.argv[5]=="1"}))' \
+    "$SHOP_ORIGIN" "$SHOP_ORIGIN_KEY" "$(shop_regex)" "$(shop_rest_regex)" "$([[ -n "${SHOP_AJAX:-}" ]] && echo 1 || echo 0)")"
+  shop_worker_js | python3 -c 'import sys; print(sys.stdin.read().replace("__CONF__", sys.argv[1]), end="")' "$conf" > "$1/_worker.js"
+  python3 - "$1/_routes.json" "${SHOP_PATHS:-}" "${SHOP_AJAX:-}" <<'PYEOF'
+import json, sys
+inc = ["/", "/wp-json/*", "/wc-api/*", "/wp-content/plugins/*", "/wp-includes/*"]
+for p in sys.argv[2].split():
+    p = p.rstrip("/")
+    if p: inc += [p, p + "/*"]
+if sys.argv[3]: inc.append("/wp-admin/admin-ajax.php")
+json.dump({"version": 1, "include": inc[:100], "exclude": []}, open(sys.argv[1], "w"))
+PYEOF
+}
+
+shop_pages_prepara() {  # $1 nome di origine (facoltativo): DNS senza proxy verso il server, certificato, nginx
+  local o="${1:-${SHOP_ORIGIN:-origine.${D}}}" ip code
+  o="${o,,}"
+  [[ "$o" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] || die "--nome-origine: nome non valido (${o})."
+  [[ " $(server_names) " != *" ${o} "* ]] || die "--nome-origine: dev'essere un nome diverso da quelli del sito (es. origine.${D})."
+  zt_zone_id "$o" >/dev/null 2>&1 || die "Il DNS di ${o} deve essere su Cloudflare, nell'account del token di mcdx."
+  ip="$(server_ip4)"; [[ -n "$ip" ]] || die "Indirizzo IPv4 del server non trovato (SERVER_IP in ${CONF_DIR}/mcdx.conf)."
+  [[ -n "${SHOP_ORIGIN_KEY:-}" && "${SHOP_ORIGIN:-}" == "$o" ]] || SHOP_ORIGIN_KEY="$(openssl rand -hex 24)"
+  SHOP_ORIGIN="$o"
+  save_site
+  zt_dns_point "$o" A "$ip" false || die "Record DNS di ${o} non creato."
+  log "${o} → ${ip} (senza proxy): da qui Pages raggiunge carrello e cassa sul server"
+  write_vhost active; reload_web
+  if [[ ! -f "/etc/letsencrypt/live/${o}/fullchain.pem" ]]; then
+    dns_attendi "$o"
+    [[ -n "${EMAIL:-}" ]] || die "Manca l'email per Let's Encrypt (EMAIL in ${CONF_DIR}/mcdx.conf)."
+    certbot certonly --webroot -w "$PUBLIC" -d "$o" --cert-name "$o" -m "$EMAIL" --agree-tos --non-interactive >/dev/null 2>&1 \
+      || die "Certificato di ${o} non ottenuto ($(le_motivo 2>/dev/null || echo 'il DNS punta già al server?')). Riprova tra qualche minuto."
+    log "${o}: certificato ottenuto"
+  fi
+  write_vhost active; reload_web
+  code="$(curl -s -o /dev/null -w '%{http_code}' --resolve "${o}:443:127.0.0.1" -H "X-Mcdx-Origine: ${SHOP_ORIGIN_KEY}" "https://${o}/wp-json/wc/store/v1/products?per_page=1" || true)"
+  [[ "$code" == 200 ]] || die "${o} non risponde come previsto (${code:-nessuna risposta} invece di 200): controlla nginx -t e il CMS."
+  code="$(curl -s -o /dev/null -w '%{http_code}' --resolve "${o}:443:127.0.0.1" "https://${o}/wp-json/wc/store/v1/products?per_page=1" || true)"
+  [[ "$code" == 403 ]] || warn "${o} senza chiave risponde ${code} invece di 403."
 }
 
 cfp_progetto() {  # $1 nome → crea il progetto se manca; stampa il sottodominio pages.dev assegnato
@@ -6724,10 +6882,11 @@ sys.exit(0 if sys.argv[2] in [n] + al else 1)' "$CDN_HOST" "$fqh" 2>/dev/null; t
 # shellcheck disable=SC2034   # BUNNY_*: li usano i moduli sperimentali
 cmd_static_cdn() {  # mcdx sites cdn <dominio> scaleway [--host H] [--bucket B] [--pipeline ID] | server | status
   [[ $# -ge 1 ]] || die "Uso: mcdx sites cdn <dominio> cloudflare [--host www.dominio] | scaleway [--host www.dominio] [--bucket NOME] [--pipeline ID] | bunny [--host H] [--eu] | purge | server | status   (prima il sito in prova, poi il DNS con conferma o --dns; --keep-others: il dominio senza www non viene toccato)"
-  local site="${1,,}" sub="${2:-status}" host="" bucket="" pipe="" altri_opt="" dns_ora=0 s3prof="" s3dist="" s3purge="" s3acl="" s3cname=""; shift; [[ $# -gt 0 ]] && shift
+  local site="${1,,}" sub="${2:-status}" host="" bucket="" pipe="" altri_opt="" dns_ora=0 s3prof="" s3dist="" s3purge="" s3acl="" s3cname="" origine=""; shift; [[ $# -gt 0 ]] && shift
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --host) host="${2,,}"; shift ;;
+      --nome-origine|--shop-origin) origine="${2,,}"; shift ;;   # negozio ibrido su Pages: nome da cui Pages raggiunge il server
       --eu) BUNNY_EU=1 ;;   # Bunny: solo nodi europei
       --keep-others|--lascia-altri) altri_opt=lascia ;;   # non toccare gli altri nomi (es. il dominio senza www)
       --redirect-others|--redirect-altri) altri_opt=redirect ;;
@@ -6819,10 +6978,11 @@ cmd_static_cdn() {  # mcdx sites cdn <dominio> scaleway [--host H] [--bucket B] 
       [[ "${FORMS:-0}" == 1 ]] && echo "  Moduli: arrivano al server come prima (non passano dal bucket)." >&2
       return 0 ;;
     cloudflare|pages|cloudflare-pages)
-      [[ "${SHOP:-0}" != 1 ]] || die "${D}: il negozio ibrido ha bisogno del server (carrello e cassa): resta su server + Cloudflare."
       dati_ue_no "Cloudflare Pages" "mcdx sites online ${D} scaleway (Object Storage ed Edge Services in UE)"
       cf_unified_load || die "Serve il token unico di Cloudflare: mcdx cloudflare setup (con il permesso Account · Cloudflare Pages · Modifica)."
       ZT_TOKEN="$CF_TOKEN"
+      # negozio ibrido: il catalogo su Pages, carrello e cassa girati al server da un programma di Pages
+      [[ "${SHOP:-0}" != 1 ]] || shop_pages_prepara "$origine"
       host="${host:-${CDN_HOST:-}}"; [[ -n "$host" ]] || { [[ "${WWW:-0}" == 1 ]] && host="www.${D}" || host="$D"; }
       [[ " $(server_names) " == *" ${host} "* ]] || die "--host ${host}: non è un nome del sito ($(server_names))."
       local nome="${CFP_PROJECT:-$(cfp_nome)}" sub
@@ -7124,6 +7284,7 @@ cmd_static_shop() {
       [[ "${STATIC_AUTO:-1}" == 1 ]] || warn "Pubblicazione automatica disattivata: le disponibilità si aggiornano solo con mcdx sites publish ${D}" ;;
     off)
       [[ "${SHOP:-0}" == 1 ]] || die "${D}: negozio ibrido non attivo."
+      [[ "${CDN:-server}" != cfpages ]] || die "${D}: è su Cloudflare Pages con carrello e cassa girati al server. Prima: mcdx sites cdn ${D} server"
       SHOP=0; SHOP_PATHS=""; save_site
       write_vhost active; reload_web
       load_site "$cms"; shop_plugin off; shop_dirty
@@ -7490,14 +7651,14 @@ zt_zone_id() {  # zona Cloudflare che contiene il nome $1
   return 1
 }
 
-zt_dns_point() {  # $1 nome, $2 tipo (CNAME|A), $3 contenuto: sostituisce i record A/AAAA/CNAME del nome
+zt_dns_point() {  # $1 nome, $2 tipo (CNAME|A), $3 contenuto, $4 proxy (true|false, di norma true): sostituisce i record A/AAAA/CNAME del nome
   local zid res rid
   zid="$(zt_zone_id "$1")" || { echo "zona DNS di $1 non trovata in questo account" >&2; return 1; }
   res="$(zt_api GET "/zones/${zid}/dns_records?name=$1")" || return 1
   for rid in $(jget "$res" '" ".join(r["id"] for r in d if r["type"] in ("A","AAAA","CNAME"))'); do
     zt_api DELETE "/zones/${zid}/dns_records/${rid}" >/dev/null || return 1
   done
-  zt_api POST "/zones/${zid}/dns_records" "$(python3 -c 'import json,sys; print(json.dumps({"type":sys.argv[1],"name":sys.argv[2],"content":sys.argv[3],"proxied":True,"ttl":1}))' "$2" "$1" "$3")" >/dev/null
+  zt_api POST "/zones/${zid}/dns_records" "$(python3 -c 'import json,sys; p=sys.argv[4]!="false"; print(json.dumps({"type":sys.argv[1],"name":sys.argv[2],"content":sys.argv[3],"proxied":p,"ttl":1 if p else 300}))' "$2" "$1" "$3" "${4:-true}")" >/dev/null
 }
 
 zt_ingress_set() {  # $1 nome, $2 aud ("" = rimuovi il nome dal tunnel)

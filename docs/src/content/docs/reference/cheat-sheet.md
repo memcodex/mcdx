@@ -108,6 +108,7 @@ Replace `<domain>` with your site. Every option: `mcdx help` and `mcdx sites` on
 | `mcdx privacy-check <domain>` | which outside services the published pages contact (fonts, video, maps, scripts) and whether they need consent |
 | `mcdx sites shop <domain> check [--json]` | before the hybrid shop: plugins that won't work statically, public AJAX actions, payment gateways |
 | `mcdx sites shop <domain> ibrido [--install]` | hybrid WooCommerce shop (`--install`: new shop, WooCommerce installed in euro/Italy) |
+| `mcdx sites cdn <domain> cloudflare [--nome-origine origine.<domain>]` | hybrid shop on Cloudflare Pages: catalogue on Pages, cart and checkout forwarded to the server by a Pages worker (grey DNS record, own certificate, secret key); if the server is down the catalogue stays online |
 
 ## Redirects, Cloudflare and DNS
 
