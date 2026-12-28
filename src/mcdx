@@ -1054,7 +1054,12 @@ $(ssl_listen)
     real_ip_header X-Mcdx-Client;
     set_real_ip_from 0.0.0.0/0;
     set_real_ip_from ::/0;
-    if (\$http_x_mcdx_origine != "${SHOP_ORIGIN_KEY}") { return 403; }
+    # con il proxy di Cloudflare il rinnovo del certificato può arrivare in HTTPS: quello passa senza chiave
+    location ^~ /.well-known/acme-challenge/ { root ${PUBLIC}; try_files \$uri =404; }
+    set \$mcdx_okey 0;
+    if (\$http_x_mcdx_origine = "${SHOP_ORIGIN_KEY}") { set \$mcdx_okey 1; }
+    if (\$uri ~ "^/\.well-known/acme-challenge/") { set \$mcdx_okey 1; }
+    if (\$mcdx_okey = 0) { return 403; }
 EOF
   SHOP_PUBHOST="$pub" nginx_shop
   cat <<EOF
@@ -6439,8 +6444,15 @@ shop_pages_prepara() {  # $1 nome di origine (facoltativo): DNS senza proxy vers
   [[ -n "${SHOP_ORIGIN_KEY:-}" && "${SHOP_ORIGIN:-}" == "$o" ]] || SHOP_ORIGIN_KEY="$(openssl rand -hex 24)"
   SHOP_ORIGIN="$o"
   save_site
-  zt_dns_point "$o" A "$ip" false || die "Record DNS di ${o} non creato."
-  log "${o} → ${ip} (senza proxy): da qui Pages raggiunge carrello e cassa sul server"
+  # Cloudflare deve parlare col server in HTTPS: con SSL "flexible" passerebbe in HTTP e il carrello non funzionerebbe
+  local zid modo; zid="$(zt_zone_id "$o")"
+  modo="$(zt_api GET "/zones/${zid}/settings/ssl" 2>/dev/null || true)"
+  [[ -n "$modo" ]] && modo="$(jget "$modo" 'd.get("value","")' 2>/dev/null || true)"
+  [[ "$modo" != flexible && "$modo" != off ]] || die "La zona di ${o} ha SSL/TLS \"${modo}\": serve Full (strict) (Cloudflare → SSL/TLS → Overview)."
+  # senza proxy finché manca il certificato (la verifica di Let's Encrypt arriva diretta), poi con il proxy di Cloudflare:
+  # tiene aperte le connessioni verso il server (circa mezzo secondo in meno a ogni richiesta del carrello)
+  [[ -f "/etc/letsencrypt/live/${o}/fullchain.pem" ]] || { zt_dns_point "$o" A "$ip" false || die "Record DNS di ${o} non creato."; }
+  log "${o} → ${ip}: da qui Pages raggiunge carrello e cassa sul server"
   write_vhost active; reload_web
   if [[ ! -f "/etc/letsencrypt/live/${o}/fullchain.pem" ]]; then
     dns_attendi "$o"
@@ -6450,6 +6462,7 @@ shop_pages_prepara() {  # $1 nome di origine (facoltativo): DNS senza proxy vers
     log "${o}: certificato ottenuto"
   fi
   write_vhost active; reload_web
+  zt_dns_point "$o" A "$ip" true || die "Proxy di Cloudflare su ${o} non attivato."
   code="$(curl -s -o /dev/null -w '%{http_code}' --resolve "${o}:443:127.0.0.1" -H "X-Mcdx-Origine: ${SHOP_ORIGIN_KEY}" "https://${o}/wp-json/wc/store/v1/products?per_page=1" || true)"
   [[ "$code" == 200 ]] || die "${o} non risponde come previsto (${code:-nessuna risposta} invece di 200): controlla nginx -t e il CMS."
   code="$(curl -s -o /dev/null -w '%{http_code}' --resolve "${o}:443:127.0.0.1" "https://${o}/wp-json/wc/store/v1/products?per_page=1" || true)"
