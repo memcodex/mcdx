@@ -166,6 +166,7 @@
 #    mcdx sites create <dominio> --source git [--repo git@github.com:...] [--branch main] [--build "npm run build"] [--out dist]
 #                                    sito statico da un generatore (Astro...): il server compila a ogni push
 #    mcdx sites create <dominio> --source upload   la cartella compilata arriva con rsync dal tuo computer
+#    mcdx sites upload <dominio> <sito.zip>   nuova versione di un sito --source upload da uno zip (anche dal pannello)
 #    mcdx sites dev setup --domain anteprime.studio.it [--brand "Studio"]
 #                                    dominio dello studio per i siti in sviluppo (white label)
 #    mcdx sites dev <nome> [--for cliente.it] [--password] [--source git|upload] [--repo …]
@@ -2103,7 +2104,7 @@ site_json() {  # il sito caricato come oggetto JSON (stesse chiavi in mcdx list 
   local motore="${TYPE:-php}" scade="" online="${CDN:-server}"
   scade="$(cert_scade)"
   [[ "$motore" == static ]] && online="${CDN:-server}" || online=""
-  printf '{"domain":%s,"kind":%s,"kind_set":%s,"engine":%s,"status":%s,"php":%s,"https":%s,"https_expires":%s,"access":%s,"authelia":%s,"database":%s,"cms":%s,"static_copy":%s,"online":%s,"noindex":%s,"noindex_dev":%s,"sleep_after_min":%s,"asleep":%s,"locked":%s,"unlocked_until":%s,"maintenance":%s,"delete_at":%s,"created":%s}' \
+  printf '{"domain":%s,"kind":%s,"kind_set":%s,"engine":%s,"status":%s,"php":%s,"https":%s,"https_expires":%s,"access":%s,"authelia":%s,"database":%s,"cms":%s,"static_copy":%s,"online":%s,"noindex":%s,"noindex_dev":%s,"sleep_after_min":%s,"asleep":%s,"locked":%s,"unlocked_until":%s,"maintenance":%s,"delete_at":%s,"created":%s,"source":%s}' \
     "$(json_str "$D")" "$(json_str "$(site_tag)")" "$(json_bool "$([[ -n "${TAG:-}" ]] && echo 1)")" "$(json_str "$motore")" \
     "$(json_or_null "${STATUS:-}")" "$(if [[ "$motore" == static ]]; then printf null; else json_or_null "${PHP_VER:-}"; fi)" \
     "$(json_bool "$([[ -n "$scade" ]] && echo 1)")" "$(json_or_null "$scade")" \
@@ -2113,7 +2114,8 @@ site_json() {  # il sito caricato come oggetto JSON (stesse chiavi in mcdx list 
     "$(json_bool "$([[ -f "${LOCK_DIR}/${D}" ]] && echo 1)")" \
     "$(json_or_null "$( [[ -f "${LOCK_DIR}/${D}.relock" ]] && date -d "@$(cat "${LOCK_DIR}/${D}.relock")" '+%F %T')")" \
     "$(json_bool "$(in_manutenzione && echo 1)")" \
-    "$(json_or_null "$(da="$(delete_at "$D")"; [[ -n "$da" ]] && date -d "@${da}" '+%F %T')")" "$(json_or_null "${CREATED:-}")"
+    "$(json_or_null "$(da="$(delete_at "$D")"; [[ -n "$da" ]] && date -d "@${da}" '+%F %T')")" "$(json_or_null "${CREATED:-}")" \
+    "$(json_or_null "$([[ "$motore" == static ]] && echo "${STATIC_SRC:-}")")"   # upload (zip o rsync) | git | null (copia di un CMS)
 }
 
 json_list() {  # "a,b,c" → ["a","b","c"]
@@ -6028,7 +6030,8 @@ cmd_static() {
     promote) cmd_static_promote "$@" ;;
     domain|dominio) cmd_static_domain "$@" ;;
     export)  cmd_static_export "$@" ;;
-    *) die "Uso: mcdx sites create|convert|revert|publish|rollback|auto|status|export|key|editor|search|shop|cdn|audit|dev|promote|domain ..." ;;
+    upload)  cmd_static_upload "$@" ;;
+    *) die "Uso: mcdx sites create|convert|revert|publish|rollback|auto|status|export|upload|key|editor|search|shop|cdn|audit|dev|promote|domain ..." ;;
   esac
 }
 
@@ -7562,6 +7565,54 @@ PYEOF
   rm -rf "$tmp"; chmod 600 "$out"
   log "Copia di ${D}: ${out} ($(du -h "$out" | cut -f1))"
   echo "  Contiene i dati del sito (utenti, ordini, messaggi): trattala come un backup." >&2
+}
+
+cmd_static_upload() {  # mcdx sites upload <dominio> <sito.zip>: il contenuto dello zip diventa la cartella ricevuta, poi si pubblica
+  [[ $# -ge 2 ]] || die "Uso: mcdx sites upload <dominio> <sito.zip>   (sito creato con --source upload; nello zip index.html, anche dentro una cartella)"
+  load_site "${1,,}"
+  [[ "$TYPE" == static && "${STATIC_SRC:-}" == upload ]] || die "${D}: si caricano gli zip solo sui siti statici creati con --source upload."
+  local zip="$2" tmp
+  [[ -f "$zip" ]] || die "File non trovato: ${zip}"
+  tmp="$(mktemp -d "${ROOT}/tmp/upload.XXXXXX")"
+  # estrazione controllata: niente percorsi assoluti o con .., niente collegamenti, al massimo 500 MB e 20000 file
+  if ! python3 - "$zip" "$tmp" <<'PYEOF'
+import os, stat, sys, zipfile
+src, dst = sys.argv[1], sys.argv[2]
+try:
+    z = zipfile.ZipFile(src)
+except zipfile.BadZipFile:
+    sys.exit("Non è uno zip valido.")
+voci = [i for i in z.infolist() if not i.filename.startswith("__MACOSX/") and not os.path.basename(i.filename.rstrip("/")).startswith(".DS_Store")]
+if len(voci) > 20000: sys.exit("Troppi file nello zip (più di 20000).")
+if sum(i.file_size for i in voci) > 500 * 1024 * 1024: sys.exit("Zip troppo grande una volta estratto (più di 500 MB).")
+for i in voci:
+    n = i.filename.replace("\\", "/")
+    if n.startswith("/") or ".." in n.split("/") or ":" in n.split("/")[0]: sys.exit("Percorso non ammesso nello zip: " + n)
+    if stat.S_ISLNK(i.external_attr >> 16): sys.exit("Collegamenti non ammessi nello zip: " + n)
+for i in voci:
+    out = os.path.join(dst, i.filename.replace("\\", "/"))
+    if i.is_dir():
+        os.makedirs(out, exist_ok=True); continue
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    with z.open(i) as a, open(out, "wb") as b:
+        while True:
+            c = a.read(1 << 20)
+            if not c: break
+            b.write(c)
+PYEOF
+  then rm -rf "$tmp"; die "${D}: zip non caricato."; fi
+  # la cartella con index.html: la radice dello zip o la sua unica cartella (es. dist/)
+  local radice="$tmp"
+  if [[ ! -f "$radice/index.html" ]]; then
+    local sub; sub="$(find "$tmp" -mindepth 1 -maxdepth 1 -type d | head -2)"
+    [[ $(wc -l <<<"$sub") == 1 && -f "${sub}/index.html" ]] && radice="$sub"
+  fi
+  [[ -f "$radice/index.html" ]] || { rm -rf "$tmp"; die "${D}: nello zip manca index.html (nella radice o in un'unica cartella, es. dist/)."; }
+  rm -rf "${ROOT}/incoming.old"; [[ -d "${ROOT}/incoming" ]] && mv "${ROOT}/incoming" "${ROOT}/incoming.old"
+  mv "$radice" "${ROOT}/incoming"; rm -rf "$tmp" "${ROOT}/incoming.old"
+  chown -R "$SITE_USER:$SITE_USER" "${ROOT}/incoming"; chmod 750 "${ROOT}/incoming"
+  log "${D}: zip ricevuto ($(find "${ROOT}/incoming" -type f | wc -l) file), pubblico"
+  static_publish "$D"
 }
 
 cmd_static_export() {  # mcdx sites export <dominio> [file.zip|-] [--version AAAAMMGG-HHMMSS]

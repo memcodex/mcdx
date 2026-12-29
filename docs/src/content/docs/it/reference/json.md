@@ -45,6 +45,7 @@ Password e chiavi non compaiono mai (la password del database si legge con `mcdx
 | `locked` | file di WordPress bloccati in scrittura |
 | `unlocked_until` | file sbloccati con `wp-lock off --for`: quando si ribloccano (`null` altrimenti) |
 | `created` | data di creazione |
+| `source` | solo siti statici: `upload` (zip dal pannello o rsync), `git`, oppure `null` per la copia di un WordPress |
 
 ## Istantanee e backup
 
