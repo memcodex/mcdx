@@ -168,6 +168,8 @@
 #                                    sito statico da un generatore (Astro...): il server compila a ogni push
 #    mcdx sites create <dominio> --source upload   la cartella compilata arriva con rsync dal tuo computer
 #    mcdx sites upload <dominio> <sito.zip>   nuova versione di un sito --source upload da uno zip (anche dal pannello)
+#    mcdx sites switch-cms <dominio> <nuovo-cms> [--yes]   il sito pubblico passa a un altro CMS (es. la copia su cui si è
+#                                    lavorato) e si ripubblica da lì; il CMS di prima resta intatto (per tornare: stesso comando)
 #    mcdx sites dev setup --domain anteprime.studio.it [--brand "Studio"]
 #                                    dominio dello studio per i siti in sviluppo (white label)
 #    mcdx sites dev <nome> [--for cliente.it] [--password] [--source git|upload] [--repo …]
@@ -6138,6 +6140,7 @@ cmd_static() {
     domain|dominio) cmd_static_domain "$@" ;;
     export)  cmd_static_export "$@" ;;
     upload)  cmd_static_upload "$@" ;;
+    switch-cms|scambia-cms) cmd_static_switch_cms "$@" ;;
     *) die "Uso: mcdx sites create|convert|revert|publish|rollback|auto|status|export|upload|key|editor|search|shop|cdn|audit|dev|promote|domain ..." ;;
   esac
 }
@@ -7672,6 +7675,66 @@ PYEOF
   rm -rf "$tmp"; chmod 600 "$out"
   log "Copia di ${D}: ${out} ($(du -h "$out" | cut -f1))"
   echo "  Contiene i dati del sito (utenti, ordini, messaggi): trattala come un backup." >&2
+}
+
+cmd_static_switch_cms() {  # mcdx sites switch-cms <dominio> <nuovo-cms> [--yes]
+  [[ $# -ge 2 ]] || die "Uso: mcdx sites switch-cms <dominio pubblico> <nuovo CMS> [--yes]   (il CMS di prima resta com'è: per tornare, stesso comando)"
+  local pub="${1,,}" nuovo="${2,,}" yes=0
+  [[ "${3:-}" == --yes ]] && yes=1
+  load_site "$pub"
+  [[ "$TYPE" == static && -n "${CMS:-}" && -z "${STATIC_SRC:-}" ]] || die "${D}: si cambia il CMS solo ai siti statici generati da WordPress."
+  local vecchio="$CMS" shop="${SHOP:-0}"
+  [[ "$nuovo" != "$vecchio" ]] || die "${D} è già generato da ${nuovo}."
+  [[ -f "${SITES_DIR}/${nuovo}.conf" ]] || die "${nuovo} non esiste (prima: mcdx clone ${vecchio} ${nuovo} --as-cms)."
+  load_site "$nuovo"
+  [[ -f "${PUBLIC}/wp-config.php" && -n "$DB_NAME" ]] || die "${nuovo} non è un WordPress."
+  [[ -z "${STATIC_SITE:-}" || "$STATIC_SITE" == "$pub" ]] || die "${nuovo} pubblica già su ${STATIC_SITE}: prima staccalo (mcdx sites switch-cms ${STATIC_SITE} …)."
+  local creato="${CREATED:-}" avvisi=()
+  # avvisi: cosa cambia per i visitatori e per i dati
+  ensure_wpcli
+  if wp_site plugin is-active woocommerce >/dev/null 2>&1 || [[ "$shop" == 1 ]]; then
+    local ordini clienti
+    local dal; dal="$(grep -oE '^[0-9]{4}-[0-9]{2}-[0-9]{2}( [0-9]{2}:[0-9]{2})?' <<<"$creato" || true)"
+    read -r ordini clienti < <( load_site "$vecchio"; ensure_wpcli >/dev/null 2>&1
+      wp_site eval '$d = strtotime("'"${dal:-1970-01-01}"'"); if (!function_exists("wc_get_orders")) { echo "0 0"; return; }
+        $o = wc_get_orders(["date_created" => ">" . $d, "limit" => -1, "return" => "ids", "status" => array_keys(wc_get_order_statuses())]);
+        $c = get_users(["role" => "customer", "date_query" => [["after" => gmdate("Y-m-d H:i:s", $d)]], "fields" => "ID"]);
+        echo count($o) . " " . count($c);' 2>/dev/null ) || true
+    avvisi+=("NEGOZIO: ordini, clienti, giacenze e messaggi stanno nel database del CMS. Dopo lo scambio carrello e cassa usano ${nuovo}: ciò che è arrivato a ${vecchio} dopo la copia (${creato:-data sconosciuta}) non c'è.")
+    [[ "${ordini:-0}" =~ ^[0-9]+$ && "${ordini:-0}" -gt 0 ]] && avvisi+=("${ordini} ordini e ${clienti:-0} clienti nuovi su ${vecchio} dopo la copia: vanno riportati a mano (WooCommerce → Ordini, esporta/importa), altrimenti si perdono dal negozio.")
+    avvisi+=("Pagamenti: se nella copia li hai messi in prova o disattivati, rimettili veri in ${nuovo} PRIMA dello scambio. Le notifiche di PayPal/Nexi arrivano al dominio pubblico e andranno a ${nuovo}.")
+    avvisi+=("Collegamenti che puntano al CMS per nome (es. MCDX Help: HELP_NEGOZIO_API=${vecchio}) vanno aggiornati a ${nuovo}.")
+  fi
+  [[ -f "${PUBLIC}/wp-content/mu-plugins/mcdx-mail-stop.php" ]] && avvisi+=("Le email di ${nuovo} sono ferme o deviate (copia di lavoro): per un sito in linea riattivale con mcdx mail-stop ${nuovo} off.")
+  [[ "${SLEEP_AFTER:-0}" -gt 0 && "$shop" == 1 ]] && avvisi+=("${nuovo} va in pausa dopo ${SLEEP_AFTER} minuti: per un negozio la tolgo (carrello e cassa devono rispondere sempre).")
+  local a
+  for a in "${avvisi[@]}"; do warn "$a"; done
+  if [[ $yes == 0 ]]; then
+    echo "  ${pub}: da ${vecchio} a ${nuovo}. La versione pubblicata ora resta per il ritorno indietro (mcdx sites rollback ${pub})." >&2
+    read -rp "Scrivi il dominio pubblico per confermare: " a; a="$(confirm_clean "$a")"
+    [[ "$a" == "$pub" ]] || die "Conferma non valida, nessuna modifica."
+  fi
+  # 1. il vecchio CMS si stacca (resta com'è, senza pubblicare); se era il negozio, niente più plugin del negozio ibrido
+  load_site "$vecchio"
+  [[ "$shop" == 1 ]] && { shop_plugin off >/dev/null 2>&1 || true; }
+  STATIC_SITE=""; save_site
+  rm -f "${PUBLIC}/wp-content/mu-plugins/mcdx-static.php"
+  # 2. il nuovo CMS pubblica sul sito pubblico
+  load_site "$nuovo"
+  log "${nuovo}: ora è il CMS di ${pub}"
+  cms_setup "$pub"
+  [[ "$shop" == 1 && "${SLEEP_AFTER:-0}" -gt 0 ]] && { SLEEP_AFTER=0; ASLEEP=0; save_site; write_vhost "$STATUS"; reload_web; }
+  load_site "$pub"; CMS="$nuovo"; save_site
+  write_vhost "$STATUS"; reload_web
+  # 3. negozio: carrello e cassa dal nuovo CMS (stesse pagine, azioni e API di prima)
+  if [[ "$shop" == 1 ]]; then
+    local aj="${SHOP_AJAX:-none}" rs="${SHOP_REST:-none}"
+    cmd_static_shop "$pub" ibrido --ajax "${aj:-none}" --rest "${rs:-none}" || warn "${pub}: negozio ibrido da riattivare: mcdx sites shop ${pub} ibrido"
+  fi
+  hosts_sync
+  # 4. copia completa dal nuovo CMS
+  static_publish "$pub" --full
+  log "${pub} ora è generato da ${nuovo}. Per tornare indietro: mcdx sites switch-cms ${pub} ${vecchio}"
 }
 
 cmd_static_upload() {  # mcdx sites upload <dominio> <sito.zip>: il contenuto dello zip diventa la cartella ricevuta, poi si pubblica

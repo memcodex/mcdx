@@ -92,6 +92,7 @@ Sostituisci `<dominio>` con il tuo sito. Tutte le opzioni: `mcdx help` e `mcdx s
 | `mcdx sites publish <dominio>` | rigenera e pubblica la copia statica |
 | `mcdx sites status <dominio>` | ultima pubblicazione e dove è online |
 | `mcdx export <dominio> [file.zip]` · `mcdx sites export <dominio>` | il sito statico pubblicato in uno zip |
+| `mcdx sites switch-cms <dominio> <nuovo-cms> [--yes]` | il sito pubblico è generato da un altro CMS (es. la copia su cui hai lavorato) e si ripubblica; il CMS di prima resta com'è (per tornare: stesso comando). Negozi: ordini, clienti e giacenze arrivati al vecchio CMS dopo la copia non passano |
 | `mcdx sites upload <dominio> <sito.zip>` | nuova versione di un sito statico creato con `--source upload`, da uno zip, poi pubblica |
 | `mcdx sites rollback <dominio>` | torna alla versione precedente |
 | `mcdx sites convert <dominio>` | un WordPress esistente diventa CMS + sito statico |
