@@ -5137,10 +5137,16 @@ static_go_live() {  # sul sito statico caricato: controlli e messa online di una
   # controlli prima di mettere online
   local msg=""
   [[ -f "${S_ROOT}/${rel}/index.html" ]] || msg="la home page non è stata generata"
-  if [[ -z "$msg" && "$noindex" -gt 0 && "${NOINDEX:-0}" != 1 && "${SVILUPPO:-0}" != 1 ]]; then   # sito di prova: noindex voluto
-    msg="${noindex} pagine hanno il tag noindex (in WordPress: Impostazioni → Lettura, togli \"Scoraggia i motori di ricerca\")"
-  fi
   local prev_pages=0 cur; cur="$(readlink "$S_PUBLIC" 2>/dev/null || true)"
+  # noindex voluto: sito di prova, sito sul dominio di sviluppo, prima pubblicazione (copie e siti nuovi nascono così)
+  local sviluppo_dom=0; { dev_load && [[ "$D" == *".${DEV_DOMAIN}" ]] && sviluppo_dom=1; } 2>/dev/null || true
+  if [[ -z "$msg" && "$noindex" -gt 0 && "${NOINDEX:-0}" != 1 && "${SVILUPPO:-0}" != 1 && $sviluppo_dom == 0 ]]; then
+    if [[ -z "$cur" || ! -f "${S_ROOT}/${cur}/index.html" ]]; then
+      warn "${D}: ${noindex} pagine con noindex (prima pubblicazione: va online lo stesso; prima del lancio in WordPress: Impostazioni → Lettura, togli \"Scoraggia i motori di ricerca\")"
+    else
+      msg="${noindex} pagine hanno il tag noindex (in WordPress: Impostazioni → Lettura, togli \"Scoraggia i motori di ricerca\")"
+    fi
+  fi
   [[ -n "$cur" && -f "${S_ROOT}/${cur}/.mcdx-pagine" ]] && prev_pages="$(cat "${S_ROOT}/${cur}/.mcdx-pagine")"
   if [[ -z "$msg" && "$prev_pages" -gt 10 && "$pages" -lt $(( prev_pages / 2 )) ]]; then
     msg="pagine generate ${pages}, la volta scorsa ${prev_pages}: possibile problema del CMS"
