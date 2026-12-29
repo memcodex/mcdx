@@ -23,7 +23,7 @@
 #    mcdx self-update [--file F | --url URL]         aggiorna mcdx (dal computer: mcdx server update)
 #    mcdx list [sviluppo|cms|online] elenco siti e stato (solo quelli con l'etichetta indicata)
 #    --json                          output JSON per il pannello e gli script: i dati per i comandi che leggono (list, info, snap list,
-#                                    backup list|status, wp-check, … status), un resoconto con esito e passi per tutti gli altri (reference/json)
+#                                    backup list|status, wp-check, ssl status, … status), un resoconto con esito e passi per tutti gli altri (reference/json)
 #    mcdx tag <dominio> sviluppo|cms|online|auto   etichetta del sito (auto: la ricava mcdx)
 #    mcdx version                    versione di MCDX Server installata
 #    mcdx data                       dove stanno i dati: fuso orario, regola DATI=ue, servizi esterni usati dai siti
@@ -33,6 +33,7 @@
 #    mcdx monitor status | update [versione] | hub off | agent off
 #    mcdx info    <dominio>          dettagli e credenziali DB
 #    mcdx ssl     <dominio>          riprova a ottenere il certificato HTTPS
+#    mcdx ssl status [<dominio>] [--json]   certificati: chi li ha emessi, nomi coperti, scadenza, rinnovo automatico
 #    mcdx clone   <sorgente> <nuovo-dominio> [--php X.Y] [--no-ssl] [--no-auth] [--mail]
 #                                    copia di un sito (es. staging), protetta da password
 #    mcdx auth    <dominio> on|off   protezione con password (e noindex)
@@ -1607,8 +1608,66 @@ SQL
   cmd_info "$D"
 }
 
+cmd_ssl_status() {  # mcdx ssl status [<dominio>] [--json]: lo stato dei certificati, senza toccare niente
+  local doms=() f riga righe=() timer=0
+  if [[ -n "${1:-}" ]]; then load_site "${1,,}" >/dev/null; doms=("$D")
+  else shopt -s nullglob; for f in "$SITES_DIR"/*.conf; do doms+=("$(basename "$f" .conf)"); done; shopt -u nullglob; fi
+  systemctl is-active --quiet certbot.timer 2>/dev/null && timer=1
+  for d in "${doms[@]}"; do
+    riga="$( (
+      load_site "$d" >/dev/null 2>&1 || exit 0
+      local crt tipo="letsencrypt" rinnovo=0
+      crt="$(cert_crt)"
+      [[ "${ACCESS:-0}" == 1 ]] && tipo="origine"   # certificato d'origine (Cloudflare Access): non scade a 90 giorni
+      [[ -f "/etc/letsencrypt/renewal/${D}.conf" ]] && rinnovo=1
+      printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$D" "$(server_names)" "$tipo" "$rinnovo" "$([[ -f "$crt" ]] && echo "$crt")" "$([[ "${TYPE:-php}" == static ]] && echo "${CDN:-server}" || echo server)"
+    ) )"
+    [[ -n "$riga" ]] && righe+=("$riga")
+  done
+  printf '%s\n' "${righe[@]}" | TIMER="$timer" JSONO="${MCDX_JSON:-0}" python3 -c '
+import json, os, subprocess, sys, datetime as dt
+out = []
+for l in sys.stdin.read().splitlines():
+    if not l.strip(): continue
+    d, nomi, tipo, rinnovo, crt, dove = (l.split("\t") + [""] * 6)[:6]
+    nomi = nomi.split()
+    c = {"domain": d, "names": nomi, "certificate": bool(crt), "kind": tipo if crt else None, "issuer": None, "expires": None,
+         "days": None, "covers": [], "missing": [], "online": dove or "server",
+         "auto_renew": (bool(int(rinnovo or 0)) and os.environ["TIMER"] == "1") if crt and tipo == "letsencrypt" else None}
+    if crt:
+        r = subprocess.run(["openssl", "x509", "-in", crt, "-noout", "-enddate", "-issuer", "-ext", "subjectAltName"], capture_output=True, text=True)
+        for x in r.stdout.splitlines():
+            x = x.strip()
+            if x.startswith("notAfter="):
+                t = dt.datetime.strptime(x[9:].replace("  ", " "), "%b %d %H:%M:%S %Y %Z")
+                c["expires"] = t.strftime("%Y-%m-%d"); c["days"] = (t - dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)).days
+            elif x.startswith("issuer="):
+                part = dict((k.strip(), v.strip()) for k, v in (p.split("=", 1) for p in x[7:].split(",") if "=" in p))
+                c["issuer"] = part.get("O") or part.get("CN") or x[7:].strip()
+            elif "DNS:" in x:
+                c["covers"] = [p.strip()[4:] for p in x.split(",") if p.strip().startswith("DNS:")]
+        def coperto(n):
+            return any(n == v or (v.startswith("*.") and n.count(".") == v.count(".") and n.endswith(v[1:])) for v in c["covers"])
+        c["missing"] = [n for n in nomi if not coperto(n)]
+    c["state"] = (("fuori dal server" if c["online"] != "server" else "nessuno") if not crt else "scaduto" if c["days"] is not None and c["days"] < 0 else
+                  "nomi mancanti" if c["missing"] else "in scadenza" if c["days"] is not None and c["days"] <= 21 else "ok")
+    out.append(c)
+if os.environ["JSONO"] == "1":
+    print(json.dumps({"format": 1, "certbot_timer": os.environ["TIMER"] == "1", "certificates": out}, ensure_ascii=False))
+else:
+    print("%-34s %-16s %-11s %-6s %s" % ("SITO", "STATO", "SCADE", "GIORNI", "EMESSO DA / NOTE"))
+    for c in out:
+        note = (c["issuer"] or "") + ("" if c["auto_renew"] in (True, None) else " · rinnovo automatico non attivo") + (" · mancano: " + ", ".join(c["missing"]) if c["missing"] else "")
+        if not c["certificate"]:
+            note = ("il certificato lo dà " + c["online"]) if c["online"] != "server" else ("mcdx ssl " + c["domain"])
+        print("%-34s %-16s %-11s %-6s %s" % (c["domain"], c["state"], c["expires"] or "—", "" if c["days"] is None else c["days"], note))
+    if os.environ["TIMER"] != "1": print("Attenzione: certbot.timer non è attivo: i certificati non si rinnovano da soli.")
+'
+}
+
 cmd_ssl() {
   [[ $# -ge 1 ]] || usage 1
+  if [[ "$1" == status ]]; then shift; cmd_ssl_status "$@"; return; fi
   load_site "$1"; shift
   [[ "${1:-}" == --email ]] && EMAIL="${2:-}"
   [[ -n "$EMAIL" ]] || die "Serve un'email: mcdx ssl ${D} --email tua@email.it"
@@ -15906,6 +15965,7 @@ json_legge() {
     archive|archivio) [[ "${2:-list}" == list ]] ;;
     stats) [[ $# -ge 2 && "${3:-}" != on && "${3:-}" != off ]] ;;
     privacy-check) return 0 ;;
+    ssl) [[ "${2:-}" == status ]] ;;
     redirect) [[ "${2:-}" == domains || ( $# -ge 2 && "${3:-list}" == list && "${2:-}" != domain && "${2:-}" != sync ) ]] ;;
     snap) [[ "${2:-}" == list || ( "${2:-}" == auto && "${3:-}" != --due && "${4:-status}" == status ) ]] ;;
     backup) [[ "${2:-}" == list || "${2:-}" == status ]] ;;

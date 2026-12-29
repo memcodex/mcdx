@@ -59,6 +59,7 @@ Replace `<domain>` with your site. Every option: `mcdx help` and `mcdx sites` on
 | `mcdx archive list` · `archive restore <file>` | deleted sites kept in archives / one back as it was, same address |
 | `mcdx www <domain> on\|off` | add or remove `www.<domain>` |
 | `mcdx ssl <domain>` | retry the HTTPS certificate |
+| `mcdx ssl status [<domain>]` | certificates: issuer, names covered, expiry, automatic renewal |
 | `mcdx php <domain> <version> [--snap]` | change PHP version (`--snap`: snapshot first) |
 | `mcdx php <domain> set memory_limit=512M` | per-site php.ini |
 | `mcdx refresh <domain> \| --all` | rewrite vhost and PHP with the current mcdx |

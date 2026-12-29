@@ -93,6 +93,12 @@ publication), `published` and `available` (destinations whose account is already
 `disks` (`mount`, `total`, `used`, `free`, `percent`), `services` (`unit`, `state`, `enabled`), `updates` (`packages`, `security`,
 `reboot_required`) and `certificates_expiring` (within 21 days: `domain`, `expires`, `days`).
 
+`mcdx ssl status [<domain>] --json` → `certbot_timer` (automatic renewal running) and `certificates`, one per site: `domain`, `names`
+(the names the site answers to), `certificate`, `kind` (`letsencrypt`, or `origine` for the origin certificate behind Cloudflare Access),
+`issuer`, `expires`, `days`, `covers` (names in the certificate), `missing` (site names it does not cover), `online`, `auto_renew`
+and `state`: `ok`, `in scadenza` (21 days or less), `scaduto`, `nomi mancanti`, `nessuno`, `fuori dal server` (static copy on Pages,
+Vercel, Netlify…: the certificate is theirs).
+
 ## Commands that change something
 
 Every other command also accepts `--json`: it runs as usual and ends with one report on standard output:

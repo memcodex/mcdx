@@ -59,6 +59,7 @@ Sostituisci `<dominio>` con il tuo sito. Tutte le opzioni: `mcdx help` e `mcdx s
 | `mcdx archive list` · `archive restore <file>` | siti eliminati negli archivi / uno torna com'era, stesso indirizzo |
 | `mcdx www <dominio> on\|off` | aggiunge o toglie `www.<dominio>` |
 | `mcdx ssl <dominio>` | riprova il certificato HTTPS |
+| `mcdx ssl status [<dominio>]` | certificati: chi li ha emessi, nomi coperti, scadenza, rinnovo automatico |
 | `mcdx php <dominio> <versione> [--snap]` | cambia versione di PHP (`--snap`: prima un'istantanea) |
 | `mcdx php <dominio> set memory_limit=512M` | php.ini del sito |
 | `mcdx refresh <dominio> \| --all` | rigenera vhost e PHP con la versione attuale di mcdx |
