@@ -272,6 +272,9 @@ le_motivo() {  # motivo dell'ultimo rifiuto di Let's Encrypt, in chiaro (certbot
   local l
   l="$(grep -oE 'urn:ietf:params:acme:error:[A-Za-z]+ :: .*' /var/log/letsencrypt/letsencrypt.log 2>/dev/null | tail -1)"
   case "$l" in
+    *rateLimited*"failed authorizations"*)
+      # 5 verifiche non riuscite in un'ora: il problema vero è prima (DNS o proxy); si riprova dopo un'ora
+      echo "Let's Encrypt: 5 verifiche non riuscite nell'ultima ora per questo nome (blocco temporaneo). Prima di riprovare controlla che il nome punti a questo server (Cloudflare: nuvola grigia, oppure SSL «Full»). Riprova dopo: $(grep -oE 'retry after [0-9-]+ [0-9:]+ UTC' <<<"$l" | tail -1 | sed 's/retry after //')" ;;
     *rateLimited*)
       echo "Let's Encrypt: troppi certificati per lo stesso nome (5 a settimana; succede cancellando e ricreando il sito). Riprova dopo: $(grep -oE 'retry after [0-9-]+ [0-9:]+ UTC' <<<"$l" | tail -1 | sed 's/retry after //')" ;;
     *unauthorized*|*connection*|*dns*) echo "Let's Encrypt non raggiunge il sito: il DNS punta a questo server? ($(cut -c1-160 <<<"${l#*:: }"))" ;;
