@@ -4797,7 +4797,8 @@ static_build() {
     else
       sort -u "${tmp}/seed" | grep -vE "$STATIC_EXCL" > "${tmp}/seed.u" || true
     fi
-    local giro=0 giri_max=200 par="${STATIC_PAR:-3}"
+    # pagine generate in parallelo: al massimo 3, e non più delle CPU (con 2 CPU ne restano per i visitatori)
+    local giro=0 giri_max=200 par="${STATIC_PAR:-$(n=$(nproc 2>/dev/null || echo 2); echo $(( n < 3 ? n : 3 )))}"
     [[ -n "${MCDX_ONLY:-}" ]] && giri_max=3
     cp "${tmp}/seed.u" "${tmp}/giro.u"
     while [[ -s "${tmp}/giro.u" ]] && (( giro < giri_max )); do
@@ -15924,6 +15925,12 @@ args=(); for a in "$@"; do if [[ "$a" == --json ]]; then MCDX_JSON=1; else args+
 set -- "${args[@]}"
 [[ $# -ge 1 ]] || usage 1
 cmd="$1"; shift
+# lavori pesanti (copie, pubblicazioni, istantanee, importazioni…) a priorità bassa, per CPU e disco: i siti in linea
+# restano reattivi anche su un VPS con 2 CPU. I processi figli (cp, mysqldump, wp-cli, rsync) ereditano la priorità.
+case "$cmd" in
+  clone|import|snap|wp-update|wp-export|export|backup|delete|archive|sites|sg|tune|db)
+    [[ "${MCDX_PRIO:-bassa}" == bassa ]] && { renice -n 10 -p $$ >/dev/null 2>&1 || true; ionice -c2 -n7 -p $$ >/dev/null 2>&1 || true; } ;;
+esac
 mcdx_dispatch() {
 local cmd="$1"; shift
 case "$cmd" in
