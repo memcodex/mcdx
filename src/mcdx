@@ -10632,6 +10632,12 @@ server_ip4() {
   curl -4 -fsS -m 10 https://api.ipify.org 2>/dev/null || true
 }
 
+server_ip6() {  # IPv6 del server per i record DNS: solo se attivato (IPV6=1 e SERVER_IP6 in mcdx.conf). Di norma solo IPv4:
+  # un AAAA verso un server che non risponde bene in IPv6 rompe i certificati e le visite che passano da lì
+  [[ "${IPV6:-0}" == 1 && -n "${SERVER_IP6:-}" ]] && echo "$SERVER_IP6"
+  return 0
+}
+
 cf_site_fields() {  # sul sito caricato: una riga di campi separati da tab
   local wp=0 jp=0 auth=0 cert=0
   [[ "$TYPE" != static && -f "${PUBLIC}/wp-config.php" ]] && wp=1
