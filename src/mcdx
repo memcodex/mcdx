@@ -504,7 +504,7 @@ site_defaults() {  # valori predefiniti di un sito (non tutti i file li contengo
   SHOP=0; SHOP_PATHS=""; SHOP_AJAX=""; SHOP_REST=""; SHOP_ORIGIN=""; SHOP_ORIGIN_KEY=""
   CDN=server; SCW_BUCKET=""; SCW_PIPELINE=""; CDN_HOST=""; CDN_FQDN=""; BUNNY_ZONE=""; CFP_PROJECT=""; ONLINE_DOPO=""; CDN_ALTRI=""; CDN_DNS=""; CFP_PREC=""
   S3_PROFILE=""; S3_BUCKET=""; S3_PURGE=""; S3_DIST=""; S3_ACL=""; PLAT_PROJECT=""
-  SVILUPPO=0; PRODUZIONE=""; SVILUPPO_DA=""; NOINDEX=0; TAG=""
+  SVILUPPO=0; PRODUZIONE=""; SVILUPPO_DA=""; NOINDEX=0; TAG=""; COPIA_DI=""
 }
 
 load_site() {
@@ -562,6 +562,7 @@ save_site() {
     [[ -z "${CFP_PREC:-}" ]] || printf 'CFP_PREC=%q\n' "$CFP_PREC"
     [[ "${SVILUPPO:-0}" != 1 ]] || printf 'SVILUPPO=1\nPRODUZIONE=%q\n' "${PRODUZIONE:-}"
     [[ -z "${SVILUPPO_DA:-}" ]] || printf 'SVILUPPO_DA=%q\n' "$SVILUPPO_DA"
+    [[ -z "${COPIA_DI:-}" ]] || printf 'COPIA_DI=%q\n' "$COPIA_DI"   # mcdx clone: il sito da cui è stato copiato
     [[ "${NOINDEX:-0}" != 1 ]] || printf 'NOINDEX=1\n'
     [[ -z "${TAG:-}" ]] || printf 'TAG=%q\n' "$TAG"
   } > "$META"
@@ -2198,7 +2199,7 @@ site_json() {  # il sito caricato come oggetto JSON (stesse chiavi in mcdx list 
   local motore="${TYPE:-php}" scade="" online="${CDN:-server}"
   scade="$(cert_scade)"
   [[ "$motore" == static ]] && online="${CDN:-server}" || online=""
-  printf '{"domain":%s,"kind":%s,"kind_set":%s,"engine":%s,"status":%s,"php":%s,"https":%s,"https_expires":%s,"access":%s,"authelia":%s,"database":%s,"cms":%s,"static_copy":%s,"online":%s,"noindex":%s,"noindex_dev":%s,"sleep_after_min":%s,"asleep":%s,"locked":%s,"unlocked_until":%s,"maintenance":%s,"delete_at":%s,"created":%s,"source":%s,"preview_of":%s}' \
+  printf '{"domain":%s,"kind":%s,"kind_set":%s,"engine":%s,"status":%s,"php":%s,"https":%s,"https_expires":%s,"access":%s,"authelia":%s,"database":%s,"cms":%s,"static_copy":%s,"online":%s,"noindex":%s,"noindex_dev":%s,"sleep_after_min":%s,"asleep":%s,"locked":%s,"unlocked_until":%s,"maintenance":%s,"delete_at":%s,"created":%s,"source":%s,"preview_of":%s,"copy_of":%s}' \
     "$(json_str "$D")" "$(json_str "$(site_tag)")" "$(json_bool "$([[ -n "${TAG:-}" ]] && echo 1)")" "$(json_str "$motore")" \
     "$(json_or_null "${STATUS:-}")" "$(if [[ "$motore" == static ]]; then printf null; else json_or_null "${PHP_VER:-}"; fi)" \
     "$(json_bool "$([[ -n "$scade" ]] && echo 1)")" "$(json_or_null "$scade")" \
@@ -2210,7 +2211,7 @@ site_json() {  # il sito caricato come oggetto JSON (stesse chiavi in mcdx list 
     "$(json_bool "$(in_manutenzione && echo 1)")" \
     "$(json_or_null "$(da="$(delete_at "$D")"; [[ -n "$da" ]] && date -d "@${da}" '+%F %T')")" "$(json_or_null "${CREATED:-}")" \
     "$(json_or_null "$([[ "$motore" == static ]] && echo "${STATIC_SRC:-}")")" \
-    "$(json_or_null "$(snapprev_di "$D")")"   # source: upload (zip o rsync) | git | null; preview_of: il CMS di cui è il sito delle anteprime
+    "$(json_or_null "$(snapprev_di "$D")")" "$(json_or_null "${COPIA_DI:-}")"   # source: upload (zip o rsync) | git | null; preview_of: il CMS di cui è il sito delle anteprime
 }
 
 snapprev_di() {  # $1 = un sito → il CMS di cui raccoglie le anteprime delle istantanee (vuoto se non lo è)
@@ -4648,12 +4649,15 @@ static_fetch_par() {  # $1 = elenco di indirizzi, $2 = quanti download insieme, 
   local d; d="$(mktemp -d)"
   split -n "r/${par}" -d "$list" "${d}/p" 2>/dev/null || cp "$list" "${d}/p00"
   local f
+  # Ctrl+C / stop: i wget in sottofondo ignorerebbero l'interruzione e la generazione andrebbe avanti
+  trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$d"; exit 130' INT TERM
   for f in "${d}"/p*; do
     [[ -s "$f" ]] || continue
     wget "$@" --page-requisites --adjust-extension --no-host-directories --force-directories --no-clobber -e robots=off \
          --reject-regex "$STATIC_EXCL" --tries=2 --timeout=60 --quiet -i "$f" &
   done
   wait || true
+  trap - INT TERM
   rm -rf "$d"
 }
 
@@ -4805,6 +4809,7 @@ static_build() {
     cp "${tmp}/seed.u" "${tmp}/giro.u"
     while [[ -s "${tmp}/giro.u" ]] && (( giro < giri_max )); do
       giro=$((giro + 1))
+      echo "  giro ${giro}: $(wc -l < "${tmp}/giro.u") indirizzi ($(find . -name '*.html' -not -path './.mcdx-build/*' 2>/dev/null | wc -l) pagine finora)" >&2
       static_fetch_par "${tmp}/giro.u" "$par" "${kw[@]}"
       static_frontier . "$src" "${MCDX_BASE:-}" "$STATIC_EXCL" > "${tmp}/giro.u" || : > "${tmp}/giro.u"
       [[ -s "${tmp}/giro.u" ]] && head -3 "${tmp}/giro.u" | sed "s#^#  giro ${giro}: $(wc -l < "${tmp}/giro.u") nuove, es. #" >> "${tmp}/giri.log"
@@ -9357,6 +9362,7 @@ cmd_clone() {
   local www_opt=(--no-www); [[ $live == 1 ]] && www_opt=()
   cmd_create "$dst" --php "$php" "${www_opt[@]}" "${db_opt[@]}" "${ssl_opt[@]}" "${email_opt[@]}" >/dev/null
   load_site "$dst"
+  COPIA_DI="$S_D"; save_site   # per il pannello: le copie di lavoro stanno sotto il sito da cui vengono
   if [[ -n "$S_INI" ]]; then PHP_INI="$S_INI"; save_site; write_pool; reload_fpm; write_vhost active; reload_web; fi   # stesso php.ini dell'originale
 
   # ---- password subito, prima che i contenuti siano visibili

@@ -47,6 +47,7 @@ Password e chiavi non compaiono mai (la password del database si legge con `mcdx
 | `created` | data di creazione |
 | `source` | solo siti statici: `upload` (zip dal pannello o rsync), `git`, oppure `null` per la copia di un WordPress |
 | `preview_of` | il sito che raccoglie le anteprime delle istantanee (`mcdx snap preview`): il CMS da cui vengono (`null` altrimenti) |
+| `copy_of` | il sito da cui è stato copiato con `mcdx clone` (anche «Duplica» del pannello); `null` per le copie più vecchie |
 
 ## Istantanee e backup
 
