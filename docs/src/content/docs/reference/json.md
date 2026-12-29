@@ -46,6 +46,7 @@ Passwords and keys are never part of the output (use `mcdx info` without `--json
 | `unlocked_until` | files unlocked with `wp-lock off --for`: when they lock again (`null` otherwise) |
 | `created` | creation date |
 | `source` | static sites only: `upload` (zip from the panel or rsync), `git`, or `null` for the copy of a WordPress |
+| `preview_of` | the site that collects snapshot previews (`mcdx snap preview`): the CMS they come from (`null` otherwise) |
 
 ## Snapshots and backups
 

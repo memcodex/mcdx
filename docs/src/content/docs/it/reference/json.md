@@ -46,6 +46,7 @@ Password e chiavi non compaiono mai (la password del database si legge con `mcdx
 | `unlocked_until` | file sbloccati con `wp-lock off --for`: quando si ribloccano (`null` altrimenti) |
 | `created` | data di creazione |
 | `source` | solo siti statici: `upload` (zip dal pannello o rsync), `git`, oppure `null` per la copia di un WordPress |
+| `preview_of` | il sito che raccoglie le anteprime delle istantanee (`mcdx snap preview`): il CMS da cui vengono (`null` altrimenti) |
 
 ## Istantanee e backup
 
