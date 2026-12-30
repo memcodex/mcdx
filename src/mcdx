@@ -727,10 +727,13 @@ nginx_body() {  # $1 = active | suspended | sleep
   local auth=0 acme_auth=""
   [[ "$1" == active && -f "$AUTH_FILE" ]] && auth=1
   [[ $auth == 1 ]] && acme_auth="auth_basic off; allow all; "   # allow all: con satisfy any + deny all (CMS) il controllo del certificato riceverebbe 403
+  # Authelia: anche il controllo del certificato passerebbe dal login (senza HTTPS Authelia risponde errore → 500)
+  [[ "$1" == active && "${AUTHELIA:-0}" == 1 ]] && acme_auth="${acme_auth}auth_request off; allow all; "
   cat <<EOF
     root ${PUBLIC};
     index index.php index.html;
     access_log /var/log/nginx/${D}.access.log;
+    access_log /var/log/nginx/mcdx-cfw.log mcdx_cfw if=\$mcdx_cfw;   # richieste da un Worker di Cloudflare (proxy da un altro dominio: licenza del pannello)
     error_log  /var/log/nginx/${D}.error.log;
 $(site_web_limits)
 $([[ "$1" == active ]] && echo "    include /etc/nginx/mcdx-redirects/${D}[.]conf;   # mcdx redirect")
@@ -1463,6 +1466,7 @@ EOF
 
 write_vhost() {  # $1 = active | suspended (un CMS in pausa resta "sleep" finché non si riattiva)
   local mode="$1"
+  ensure_cfw_logformat
   [[ "$mode" == active && "${ASLEEP:-0}" == 1 ]] && guarded && mode="sleep"
   [[ "$mode" == suspended ]] && ensure_suspended_page
   if [[ "${SLEEP_AFTER:-0}" -gt 0 ]] && guarded; then ensure_sleep_page; ensure_wake_logformat; fi
@@ -1994,7 +1998,7 @@ SQL
   reload_f2b
   logs_setup
   bleemeo_sync
-  if [[ "${AUTHELIA:-0}" == 1 ]]; then ( authelia_render ) >/dev/null 2>&1 || true; fi   # se era l'indirizzo del login, lo prende un altro sito
+  if [[ "${AUTHELIA:-0}" == 1 ]]; then ( authelia_render ) >/dev/null 2>&1 || true; ( authelia_vhosts "$D"; reload_web ) >/dev/null 2>&1 || true; fi   # se era l'indirizzo del login, lo prende un altro sito
   log "${D} eliminato"
 }
 
@@ -8441,6 +8445,18 @@ AUTHELIA_CONF=/etc/authelia/configuration.yml
 AUTHELIA_PORTALE=/var/lib/mcdx/portale   # pagine «I tuoi siti», una per persona e per dominio principale
 
 authelia_parent() { local d="$1"; [[ "$(tr -cd . <<<"$d" | wc -c)" -ge 2 ]] && echo "${d#*.}" || echo "$d"; }
+authelia_vhosts() {  # $1 = dominio: riscrive i vhost dei siti con Authelia dello stesso dominio principale
+  # (il sito che ospita il login può cambiare: gli altri devono rimandare al nuovo, non al vecchio)
+  local par f d
+  par="$(authelia_parent "$1")"
+  for f in "$SITES_DIR"/*.conf; do
+    [[ -e "$f" ]] || continue
+    grep -q '^AUTHELIA=1' "$f" || continue
+    d="$(basename "$f" .conf)"
+    [[ "$(authelia_parent "$d")" == "$par" && "$d" != "${D:-}" ]] || continue
+    ( load_site "$d" && write_vhost "$STATUS" ) >/dev/null 2>&1 || warn "${d}: configurazione non aggiornata (mcdx ssl ${d})"
+  done
+}
 authelia_portal() {  # $1 = dominio: il CMS che ospita il login di Authelia per il suo dominio (stesso criterio di authelia_render)
   local par f d
   par="$(authelia_parent "$1")"
@@ -8810,7 +8826,7 @@ authelia_on() {  # sul sito caricato; $1 = email ammesse (separate da virgola)
     chown "$(stat -c %U "${PUBLIC}/wp-config.php"):www-data" "${PUBLIC}/wp-content/mu-plugins/mcdx-authelia.php" 2>/dev/null || true
   fi
   authelia_render >/dev/null
-  write_vhost "$STATUS"; reload_web
+  write_vhost "$STATUS"; authelia_vhosts "$D"; reload_web
   log "${D} protetto da Authelia"
   cat >&2 <<EOF
 
@@ -9123,6 +9139,7 @@ authelia_off() {  # sul sito caricato
   AUTHELIA=0; AUTHELIA_USERS=""; AUTHELIA_SCOPE=""; save_site
   rm -f "${PUBLIC}/wp-content/mu-plugins/mcdx-authelia.php"
   authelia_render >/dev/null
+  authelia_vhosts "$D"; reload_web
   AUTH_USER="$([[ -n "${STATIC_SITE:-}" ]] && echo cms || echo staging)" cmd_auth "$D" on | sed 's/^/  /' >&2
   log "${D}: di nuovo protetto da password condivisa"
 }
@@ -14245,6 +14262,18 @@ SLEEP_LOGFMT=/etc/nginx/conf.d/mcdx-wake.conf
 
 sleep_wakelog() {
   if [[ "$SERVER" == nginx ]]; then echo "/var/log/nginx/${D}.wake.log"; else echo "/var/log/apache2/${D}_wake.log"; fi
+}
+
+CFW_CONF=/etc/nginx/conf.d/mcdx-cfw.conf
+ensure_cfw_logformat() {  # richieste arrivate tramite un Worker di Cloudflare (intestazione CF-Worker = zona del Worker)
+  [[ "$SERVER" == nginx ]] || return 0
+  [[ -f "$CFW_CONF" ]] && return 0
+  cat > "$CFW_CONF" <<'EOF'
+# Gestito da mcdx: richieste fatte da un Worker di Cloudflare (CF-Worker: zona del Worker).
+# Il pannello le usa per riconoscere un sito di sviluppo servito su un altro dominio (conta come produzione).
+map $http_cf_worker $mcdx_cfw { "" 0; default 1; }
+log_format mcdx_cfw '$time_iso8601 $host $http_cf_worker';
+EOF
 }
 
 ensure_wake_logformat() {
