@@ -45,6 +45,30 @@ mcdx access user agency@example.com remove --all        # out of every site
 The **Your sites** list is grouped by main domain, because a login is valid for one domain:
 put an agency's CMSs under one working domain (e.g. `cms-<client>.agency.com`) and they get one login and one list.
 
+### Adding a person
+
+```bash
+mcdx access user anna@example.com add cms-client.example.com
+```
+
+A new person gets a welcome email with no password in it: they open the login page, choose **Forgot password?**,
+set their own password from the link, and set up the second factor (authenticator app or passkey) at the first login.
+Without the server's email, `mcdx` prints a first password to hand over.
+On WordPress sites the single login looks for a WordPress user with the **same email**; with users locked
+(`mcdx wp-users`) that user must also be approved: `mcdx wp-users <cms> add anna@example.com --role editor`.
+
+### Where the login page lives
+
+The Authelia cookie is valid for a whole main domain (e.g. `example.com`), so there is one login page per main domain,
+hosted by one of its protected sites; the other sites send people there and back. When that site changes
+(a site is protected, unprotected or deleted), `mcdx` rewrites the others so they point to the new one.
+The certificate check (`/.well-known/acme-challenge/`) stays outside the login, so HTTPS can be obtained and renewed on protected sites.
+
+### Protected sites and search engines
+
+On a site protected by Authelia or a password, `robots.txt` stays reachable and says `Disallow: /` for everyone;
+the static copy is generated from the real one.
+
 ## Cloudflare Access
 
 The same protection through Cloudflare Zero Trust (needs `mcdx tunnel setup`):

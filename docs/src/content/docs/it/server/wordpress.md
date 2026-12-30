@@ -24,6 +24,22 @@ Gli aggiornamenti automatici di WordPress sono **spenti** di proposito: un aggio
 | `mcdx auth <dominio> on` | password e noindex, per gli staging |
 | `mcdx wp-password <dominio> [utente]` | nuova password per un utente |
 
+### Utenti bloccati
+
+Attivo di norma sui WordPress nuovi. L'elenco degli approvati sta fuori da WordPress (il sito lo legge, lo scrive solo root):
+un utente scritto direttamente nel database non entra e il controllo orario lo elimina; i cambi di ruolo fatti dal sito vengono annullati.
+
+```bash
+mcdx wp-users esempio.it                        # utenti e se sono approvati
+mcdx wp-users esempio.it add anna@esempio.it --role editor --name "Anna Rossi"
+mcdx wp-users esempio.it role anna@esempio.it author
+mcdx wp-users esempio.it remove anna@esempio.it --reassign marco@esempio.it
+mcdx wp-users esempio.it approve                # dopo un cambio voluto: gli utenti di adesso diventano gli approvati
+mcdx wp-users esempio.it check                  # quello che fa il timer orario
+```
+
+Le password per le applicazioni sono disattivate; WP-CLI tramite `mcdx wp` continua a funzionare.
+
 ## Prestazioni
 
 | Comando | A cosa serve |

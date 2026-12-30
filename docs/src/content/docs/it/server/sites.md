@@ -42,9 +42,15 @@ mcdx mail-stop dev.esempio.it off                    # email di nuovo attive
 | `mcdx delete <dominio>` | elimina, con archivio finale in `/root/site-archives` |
 | `mcdx delete <dominio> --later 24h` | sospende subito ed elimina alla scadenza (timer ogni 10 minuti); `mcdx delete <dominio> --cancel` annulla |
 | `mcdx ssl <dominio>` | riprova il certificato HTTPS |
+| `mcdx ssl status [<dominio>]` | certificati: chi li ha emessi, nomi coperti e mancanti, scadenza, rinnovo automatico |
+| `mcdx sites switch-cms <dominio> <nuovo-cms>` | il sito pubblico passa a un altro CMS (es. la copia su cui hai lavorato) e si ripubblica da lì; il CMS di prima resta intatto |
 | `mcdx php <dominio> 8.3` | cambia versione di PHP |
 | `mcdx php <dominio> set memory_limit=512M` | `php.ini` del sito |
 | `mcdx perms <dominio>` | sistema proprietari e permessi |
+
+Quando un certificato viene rifiutato, `mcdx ssl` dice il motivo con la risposta vera del sito. Durante la verifica il nome va senza il
+proxy di Cloudflare (poi torna arancione); dopo un errore del server non riprova, così non si arriva al limite di Let's Encrypt
+di 5 verifiche non riuscite in un'ora. Un record `AAAA` di troppo o un `CNAME` altrove vengono segnalati.
 
 ## Importare da un altro hosting
 

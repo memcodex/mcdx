@@ -48,3 +48,13 @@ mcdx export example.com                 # on your computer: downloads example.co
 mcdx sites export example.com           # on the server: saved in /root/site-archives
 mcdx sites export example.com --version 20270110-153000   # an earlier published version
 ```
+
+## Static site from a zip
+
+A site created with `--source upload` gets a new version from a zip (also from the panel):
+
+```bash
+mcdx sites upload example.com site.zip
+```
+
+The archive is checked before extraction (no paths outside the folder, no links); the previous version can be restored with `mcdx sites rollback`.

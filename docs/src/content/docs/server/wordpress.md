@@ -24,6 +24,22 @@ WordPress automatic updates are **off** on purpose: an update never breaks a sit
 | `mcdx auth <domain> on` | password and noindex, for staging sites |
 | `mcdx wp-password <domain> [user]` | new password for a user |
 
+### Locked users
+
+On by default on new WordPress sites. The approved list is kept outside WordPress (readable by the site, writable only by root):
+a user written straight into the database cannot log in and is removed by the hourly check, role changes made from the site are reverted.
+
+```bash
+mcdx wp-users example.com                       # users and whether they are approved
+mcdx wp-users example.com add anna@example.com --role editor --name "Anna Rossi"
+mcdx wp-users example.com role anna@example.com author
+mcdx wp-users example.com remove anna@example.com --reassign marco@example.com
+mcdx wp-users example.com approve               # after a deliberate change: today's users become the approved ones
+mcdx wp-users example.com check                 # what the hourly timer does
+```
+
+Application passwords are disabled; WP-CLI through `mcdx wp` keeps working.
+
 ## Performance
 
 | Command | What it does |

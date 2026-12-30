@@ -48,3 +48,13 @@ mcdx export esempio.it                  # sul computer: scarica qui esempio.it.z
 mcdx sites export esempio.it            # sul server: salvato in /root/site-archives
 mcdx sites export esempio.it --version 20270110-153000   # una versione pubblicata prima
 ```
+
+## Sito statico da uno zip
+
+Un sito creato con `--source upload` riceve una nuova versione da uno zip (anche dal pannello):
+
+```bash
+mcdx sites upload esempio.it sito.zip
+```
+
+L'archivio viene controllato prima dell'estrazione (niente percorsi fuori dalla cartella, niente collegamenti); la versione precedente torna con `mcdx sites rollback`.

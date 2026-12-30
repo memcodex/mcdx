@@ -21,6 +21,8 @@ access, backups, email, forms and redirects.
 
 Settings live in `/etc/mcdx/mcdx.conf` (for example `EMAIL`, `TIMEZONE`, `MAX_CHILDREN`, `PHP_MEMORY_LIMIT`).
 `DATI=ue` keeps data in the European Union: services that go through Cloudflare are then refused.
+DNS records are IPv4 only by default; set `IPV6=1` and `SERVER_IP6` to add `AAAA` records.
+Heavy jobs (publishing, backups, imports) run at low priority, so the sites keep answering; OPcache has 128 MB and 30,000 files, shared by the sites on the same PHP version.
 
 ## Useful commands
 

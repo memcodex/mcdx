@@ -24,6 +24,10 @@ First public release of MCDX JAM Suite: MCDX Server, MCDX Sites and MCDX Pages.
 - `PROVIDER=` in mcdx.conf and site data (public address, CDN, SMTP host, forms) written into the publishing plugin
   for other plugins, such as privacy pages.
 - Server profiles (`mcdx profile`), log cleanup, Bleemeo monitoring URLs, `mcdx version` with package check.
+- Locked WordPress users (`mcdx wp-users`): created, changed and deleted only by `mcdx` or the panel, approved list outside WordPress, hourly check; on by default for new WordPress sites.
+- Own SMTP key per sender (`mcdx email key`), e.g. one Plunk project per site so contacts stay separate.
+- Authelia: the certificate check stays outside the login; when the site hosting the login page changes, the other sites of the domain are rewritten to point to it.
+- `mcdx ssl status`, clearer certificate errors, `mcdx sites switch-cms`, `mcdx sites upload`, hybrid shop catalogue on Cloudflare Pages (`--nome-origine`), shop REST APIs on the public domain (`--rest`), IPv4-only DNS by default, heavy jobs at low priority.
 
 **MCDX Sites**
 - WordPress themes: menu items keep "Open link in a new tab", the link relationship (XFN) and the title attribute set in Appearance → Menus.

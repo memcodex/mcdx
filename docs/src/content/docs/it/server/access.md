@@ -45,6 +45,30 @@ mcdx access user agenzia@esempio.it remove --all        # fuori da tutti i siti
 La lista **I tuoi siti** è divisa per dominio principale, perché il login vale per un dominio:
 metti i CMS di un'agenzia sotto un solo dominio di lavoro (es. `cms-<cliente>.agenzia.it`) e avrà un login e una lista.
 
+### Aggiungere una persona
+
+```bash
+mcdx access user anna@esempio.it add cms-cliente.esempio.it
+```
+
+Una persona nuova riceve un'email di benvenuto senza password: apre la pagina di login, sceglie **Password dimenticata?**,
+imposta la sua password dal link e al primo accesso configura il secondo fattore (app di autenticazione o passkey).
+Senza l'email del server, `mcdx` stampa una password iniziale da consegnare.
+Sui siti WordPress il login unico cerca un utente WordPress con la **stessa email**; con gli utenti bloccati
+(`mcdx wp-users`) quell'utente deve anche essere approvato: `mcdx wp-users <cms> add anna@esempio.it --role editor`.
+
+### Dove sta la pagina di login
+
+Il cookie di Authelia vale per un intero dominio principale (es. `esempio.it`), quindi c'è una sola pagina di login per dominio
+principale, ospitata da uno dei suoi siti protetti; gli altri siti mandano lì le persone e poi le riportano indietro. Quando quel sito
+cambia (un sito viene protetto, sprotetto o eliminato), `mcdx` riscrive gli altri perché puntino al nuovo.
+La verifica del certificato (`/.well-known/acme-challenge/`) resta fuori dal login: l'HTTPS si ottiene e si rinnova anche sui siti protetti.
+
+### Siti protetti e motori di ricerca
+
+Su un sito protetto da Authelia o da password, `robots.txt` resta raggiungibile e dice `Disallow: /` a tutti;
+la copia statica si genera da quello vero.
+
 ## Cloudflare Access
 
 La stessa protezione con Cloudflare Zero Trust (serve `mcdx tunnel setup`):
