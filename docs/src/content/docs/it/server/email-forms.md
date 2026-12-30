@@ -43,6 +43,13 @@ si abilitano un indirizzo alla volta; gli altri vengono riscritti con il mittent
 mcdx email sender add help@esempio.it   # remove <indirizzo> | list
 ```
 
+Un mittente può anche usare un account o un progetto suo presso lo stesso fornitore, con la sua chiave: con Plunk,
+per esempio, un progetto per sito tiene separati i contatti di ogni sito. La chiave si scrive sul server e non si vede:
+
+```bash
+mcdx email key add vendite@esempio.it   # remove <indirizzo> | list
+```
+
 Contro un sito compromesso che manda spam, l'inoltro accetta al massimo 200 email all'ora da tutto il server
 e ne invia una ogni 2 secondi; oltre, WordPress riceve un errore e `status` ti avvisa.
 I limiti si cambiano con `MAIL_HOURLY_LIMIT` e `MAIL_RATE_DELAY` in `/etc/mcdx/mcdx.conf`, poi di nuovo `on`.

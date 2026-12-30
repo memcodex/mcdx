@@ -103,6 +103,7 @@
 #    mcdx pma admin                  crea/rigenera utente DB amministratore
 #    mcdx cache <dominio> local on|off|purge|status   cache delle pagine sul server (nginx), per i WordPress senza Cloudflare
 #    mcdx email sender add|remove <indirizzo> | list   mittente proprio per altri programmi del server (es. MCDX Help)
+#    mcdx email key add|remove <indirizzo> | list      chiave SMTP propria di un mittente (un progetto Plunk per sito: contatti separati)
 #    mcdx email smtp --host H [--port 587|465|2525] --login L --key K --from "Nome <noreply@dominio>"
 #                                    SMTP del server per Authelia e moduli: qualsiasi fornitore
 #                                    (scorciatoie: brevo, tem, ses --region); test <email> | status | off
@@ -8891,6 +8892,7 @@ TESTO
 # ---- email di WordPress: servizio di posta locale (postfix, solo 127.0.0.1) che inoltra all'SMTP del server
 MAIL_SENDERS="${CONF_DIR}/mail-senders"   # mittente proprio per sito: «dominio indirizzo» (mcdx email wordpress from)
 MAIL_SENDERS_EXTRA="${CONF_DIR}/mail-senders-extra"   # altri mittenti ammessi così come sono (mcdx email sender add), uno per riga
+MAIL_KEYS="${CONF_DIR}/mail-keys"   # chiave SMTP propria di un mittente (mcdx email key add): «indirizzo chiave», solo root
 mail_sender_of() { [[ -f "$MAIL_SENDERS" ]] && awk -v d="$1" '$1==d {print $2; exit}' "$MAIL_SENDERS"; }
 mail_relay_setup() {  # installa o aggiorna l'inoltro con i dati di mcdx email
   [[ -f "$SMTP_CONF" ]] || die "Prima l'SMTP del server: mcdx email smtp --host H --login L --key K --from \"Nome <noreply@dominio>\""
@@ -8906,7 +8908,10 @@ mail_relay_setup() {  # installa o aggiorna l'inoltro con i dati di mcdx email
   fi
   db="$(postconf -h default_database_type 2>/dev/null || echo hash)"
   ( umask 077
-    printf '[%s]:%s %s:%s\n' "$MAIL_HOST" "$MAIL_PORT" "$MAIL_LOGIN" "$MAIL_KEY" > /etc/postfix/sasl_passwd
+    { printf '[%s]:%s %s:%s\n' "$MAIL_HOST" "$MAIL_PORT" "$MAIL_LOGIN" "$MAIL_KEY"
+      # mittenti con un progetto/account proprio presso lo stesso fornitore (es. un progetto Plunk per sito): login del server, chiave loro
+      [[ -s "$MAIL_KEYS" ]] && awk -v l="$MAIL_LOGIN" 'NF==2 {printf "%s %s:%s\n", $1, l, $2}' "$MAIL_KEYS"
+    } > /etc/postfix/sasl_passwd
     { # mittenti propri dei siti: restano come sono; tutti gli altri diventano quello del server
       [[ -f "$MAIL_SENDERS" ]] && awk '{a=$2; gsub(/[.+]/, "\\\\&", a); printf "/^%s$/ %s\n", a, $2}' "$MAIL_SENDERS"
       [[ -f "$MAIL_SENDERS_EXTRA" ]] && awk 'NF {a=$1; gsub(/[.+]/, "\\\\&", a); printf "/^%s$/ %s\n", a, $1}' "$MAIL_SENDERS_EXTRA"
@@ -8915,6 +8920,7 @@ mail_relay_setup() {  # installa o aggiorna l'inoltro con i dati di mcdx email
   postconf -e "myhostname = $(hostname -f 2>/dev/null || hostname)" "inet_interfaces = loopback-only" "inet_protocols = all" \
     "mydestination =" "mynetworks = 127.0.0.0/8 [::1]/128" "relayhost = [${MAIL_HOST}]:${MAIL_PORT}" \
     "smtp_sasl_auth_enable = yes" "smtp_sasl_password_maps = ${db}:/etc/postfix/sasl_passwd" "smtp_sasl_security_options = noanonymous" \
+    "smtp_sender_dependent_authentication = $([[ -s "$MAIL_KEYS" ]] && echo yes || echo no)" \
     "smtp_tls_security_level = encrypt" "smtp_tls_wrappermode = $([[ "$MAIL_PORT" == 465 ]] && echo yes || echo no)" \
     "sender_canonical_maps = regexp:/etc/postfix/mcdx_sender" "local_transport = error:posta locale disattivata" \
     "default_destination_rate_delay = ${MAIL_RATE_DELAY:-2s}" "smtpd_recipient_limit = 50" \
@@ -9048,6 +9054,30 @@ cmd_access_email() {  # mcdx email smtp|brevo|tem|ses|off|status|test …: SMTP 
           else log "${a}: di nuovo il mittente del server"; fi ;;
         list) if [[ -s "$MAIL_SENDERS_EXTRA" ]]; then cat "$MAIL_SENDERS_EXTRA"; else echo "Nessun mittente aggiunto (gli altri diventano quello del server)"; fi ;;
         *) die "Uso: mcdx email sender add|remove <indirizzo> | list" ;;
+      esac ;;
+    key|chiave)   # mcdx email key add|remove <indirizzo> | list: chiave SMTP propria di un mittente (es. un progetto Plunk per sito)
+      local op="${1:-list}" a="${2:-}"; a="${a,,}"
+      touch "$MAIL_KEYS"; chmod 600 "$MAIL_KEYS"
+      case "$op" in
+        add|remove)
+          [[ "$a" =~ ^[a-z0-9._+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$ ]] || die "Uso: mcdx email key ${op} vendite@dominio-del-sito"
+          local k=""
+          if [[ "$op" == add ]]; then
+            [[ -f "$AUTHELIA_MAIL" ]] || die "Prima l'SMTP del server: mcdx email smtp …"
+            if ! awk -v a="$a" '$2==a {f=1} END {exit !f}' "$MAIL_SENDERS" 2>/dev/null && ! grep -qxF "$a" "$MAIL_SENDERS_EXTRA" 2>/dev/null; then
+              die "${a} non è un mittente del server: prima mcdx email wordpress from <sito> ${a} (o mcdx email sender add ${a}), altrimenti parte con il mittente del server"
+            fi
+            read -r -s -p "Chiave SMTP per ${a} (es. la chiave segreta del progetto Plunk del sito; non si vede): " k < /dev/tty; echo >&2
+            [[ -n "$k" && "$k" != *[[:space:]]* ]] || die "Chiave vuota o con spazi."
+          fi
+          { awk -v a="$a" '$1!=a' "$MAIL_KEYS"; [[ "$op" == add ]] && printf '%s %s\n' "$a" "$k"; } > "${MAIL_KEYS}.new"
+          chmod 600 "${MAIL_KEYS}.new"; mv "${MAIL_KEYS}.new" "$MAIL_KEYS"
+          command -v postfix >/dev/null 2>&1 && mail_relay_setup
+          if [[ "$op" == add ]]; then log "Le email da ${a} partono con la loro chiave (progetto proprio presso il fornitore)"
+            echo "  Il dominio di ${a} dev'essere verificato in quel progetto. Prova: mcdx email test <tua email> non usa questo mittente: fai una prova dal sito." >&2
+          else log "${a}: di nuovo la chiave del server"; fi ;;
+        list) if [[ -s "$MAIL_KEYS" ]]; then awk '{print $1}' "$MAIL_KEYS"; else echo "Nessun mittente con chiave propria (tutti usano quella del server)"; fi ;;
+        *) die "Uso: mcdx email key add|remove <indirizzo> | list" ;;
       esac ;;
     off)
       rm -f "$AUTHELIA_MAIL"

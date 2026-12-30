@@ -43,6 +43,13 @@ are allowed one address at a time; the others are rewritten to the server sender
 mcdx email sender add help@example.com   # remove <address> | list
 ```
 
+A sender can also use its own account or project at the same provider, with its own key: with Plunk, for example,
+one project per site keeps each site's contacts apart. The key is typed on the server and never shown:
+
+```bash
+mcdx email key add sales@example.com   # remove <address> | list
+```
+
 Against a compromised site sending spam, the relay accepts at most 200 email an hour from the whole server
 and sends one every 2 seconds; beyond that, WordPress gets an error and `status` warns you.
 Change the limits with `MAIL_HOURLY_LIMIT` and `MAIL_RATE_DELAY` in `/etc/mcdx/mcdx.conf`, then run `on` again.
