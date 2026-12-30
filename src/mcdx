@@ -2255,8 +2255,10 @@ email_site_json() {  # sul sito caricato: WordPress invia con l'SMTP del server?
   if [[ -f "$f" ]]; then stop=1; devia="$(grep -o "MCDX_EMAIL_DEVIA : '[^']*'" "$f" | head -1 | sed "s/.*: '//; s/'$//")"; fi
   local mitt=""
   if [[ "$usa_smtp" == 1 ]]; then mitt="$(mail_sender_of "$D" 2>/dev/null || true)"; fi
-  printf '{"server_smtp":%s,"sender":%s,"stopped":%s,"redirect_to":%s}' "$(json_bool "$usa_smtp")" \
-    "$(json_or_null "$mitt")" "$(json_bool "$stop")" "$(json_or_null "$devia")"
+  local chiave=0   # il mittente ha una chiave propria (mcdx email key add): un progetto suo presso il fornitore
+  [[ -n "$mitt" && -s "$MAIL_KEYS" ]] && awk -v a="$mitt" '$1==a {f=1} END {exit !f}' "$MAIL_KEYS" 2>/dev/null && chiave=1
+  printf '{"server_smtp":%s,"sender":%s,"sender_key":%s,"stopped":%s,"redirect_to":%s}' "$(json_bool "$usa_smtp")" \
+    "$(json_or_null "$mitt")" "$(json_bool "$chiave")" "$(json_bool "$stop")" "$(json_or_null "$devia")"
 }
 sleep_json() {  # sul sito caricato: pausa automatica del CMS
   local last=0 since="" ultimo=""
