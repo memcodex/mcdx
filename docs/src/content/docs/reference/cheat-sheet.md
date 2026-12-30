@@ -74,6 +74,10 @@ Replace `<domain>` with your site. Every option: `mcdx help` and `mcdx sites` on
 | `mcdx wp-autoupdate <domain> \| --all on\|off` | automatic core security updates |
 | `mcdx wp-lock <domain> on\|off\|status` | lock WordPress files |
 | `mcdx wp-lock <domain> off --for 1h` | unlock for a while, then they lock again by themselves |
+| `mcdx wp-users <domain> [list]` | WordPress users, with those not approved |
+| `mcdx wp-users <domain> add <email> --role editor` | new user (and Authelia access, if the site uses it) |
+| `mcdx wp-users <domain> role\|remove <email>` | change role, delete |
+| `mcdx wp-users <domain> lock on\|off\|status` | users managed only by mcdx (on by default on new WordPress sites) |
 | `mcdx wp-password <domain> [user]` | new password for a user |
 | `mcdx wp <domain> <wp-cli command>` | any WP-CLI command |
 | `mcdx wpcron <domain> on\|off` | WordPress cron from the system |

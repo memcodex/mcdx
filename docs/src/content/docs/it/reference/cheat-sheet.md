@@ -74,6 +74,10 @@ Sostituisci `<dominio>` con il tuo sito. Tutte le opzioni: `mcdx help` e `mcdx s
 | `mcdx wp-autoupdate <dominio> \| --all on\|off` | aggiornamenti automatici di sicurezza del core |
 | `mcdx wp-lock <dominio> on\|off\|status` | blocca le modifiche ai file |
 | `mcdx wp-lock <dominio> off --for 1h` | sblocca per un po', poi si ribloccano da soli |
+| `mcdx wp-users <dominio> [list]` | utenti di WordPress, con quelli non approvati |
+| `mcdx wp-users <dominio> add <email> --role editor` | utente nuovo (e accesso Authelia, se il sito lo usa) |
+| `mcdx wp-users <dominio> role\|remove <email>` | cambia ruolo, elimina |
+| `mcdx wp-users <dominio> lock on\|off\|status` | utenti gestiti solo da mcdx (attivo di default sui WordPress nuovi) |
 | `mcdx wp-password <dominio> [utente]` | nuova password per un utente |
 | `mcdx wp <dominio> <comando wp-cli>` | qualsiasi comando WP-CLI |
 | `mcdx wpcron <dominio> on\|off` | cron di WordPress dal sistema |

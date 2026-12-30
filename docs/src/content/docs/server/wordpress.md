@@ -20,6 +20,7 @@ WordPress automatic updates are **off** on purpose: an update never breaks a sit
 | Command | What it does |
 | --- | --- |
 | `mcdx wp-lock <domain> on` | WordPress files cannot be changed (updates still work through `mcdx`) |
+| `mcdx wp-users <domain> lock on` | users can be added, changed or deleted only by `mcdx` or the panel; a user written straight into the database cannot log in |
 | `mcdx auth <domain> on` | password and noindex, for staging sites |
 | `mcdx wp-password <domain> [user]` | new password for a user |
 

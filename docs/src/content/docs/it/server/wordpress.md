@@ -20,6 +20,7 @@ Gli aggiornamenti automatici di WordPress sono **spenti** di proposito: un aggio
 | Comando | A cosa serve |
 | --- | --- |
 | `mcdx wp-lock <dominio> on` | i file di WordPress non si possono modificare (gli aggiornamenti passano comunque da `mcdx`) |
+| `mcdx wp-users <dominio> lock on` | gli utenti si aggiungono, modificano ed eliminano solo da `mcdx` o dal pannello; un utente scritto direttamente nel database non entra |
 | `mcdx auth <dominio> on` | password e noindex, per gli staging |
 | `mcdx wp-password <dominio> [utente]` | nuova password per un utente |
 

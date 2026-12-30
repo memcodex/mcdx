@@ -81,6 +81,9 @@
 #                                    nuova password per un utente WordPress
 #    mcdx wp      <dominio> <comando> qualsiasi comando WP-CLI sul sito
 #    mcdx wp-lock <dominio> on|off [--for 1h]|status
+#    mcdx wp-users <dominio> [list] | lock on|off|status | add <email> --role R [--name N] | role <email> <ruolo>
+#                                    | remove <email> [--reassign <email>] | approve | check   utenti di WordPress
+#                                    bloccati: si gestiscono solo da qui o dal pannello (attivo sui WordPress nuovi)
 #                                    blocca le modifiche ai file di WordPress (--for: sblocca per un po')
 #    mcdx wp-update <dominio> | --all
 #                                    backup, aggiorna core/plugin/temi/traduzioni (anche se bloccato)
@@ -2338,6 +2341,7 @@ fix_perms() {
   if [[ -d "${ROOT}/.ssh" ]]; then chown -R "${SITE_USER}:${SITE_USER}" "${ROOT}/.ssh"; fi
   chmod 700 "${ROOT}/tmp"
   if is_locked; then lock_apply_perms; fi
+  wpusers_perms
 }
 
 cmd_perms() {
@@ -2963,6 +2967,7 @@ cmd_wordpress() {
 
   wpcron_on
   fix_perms
+  wpusers_on full >/dev/null || warn "Blocco degli utenti non attivato: mcdx wp-users ${D} lock on"
   [[ $relock == 1 ]] && lock_on >/dev/null
   reload_fpm
   log "WordPress installato su ${D}"
@@ -3416,6 +3421,258 @@ cmd_wp_lock() {
             else echo "${D}: non bloccato"; fi ;;
     *) die "Uso: mcdx wp-lock <dominio> on|off [--for 1h]|status" ;;
   esac
+}
+
+# ----------------------------------------------------------------- utenti di WordPress bloccati (mcdx-users)
+# Gli utenti si creano, modificano ed eliminano solo da qui (o dal pannello). Elenco approvato: copia di riferimento
+# in ${CONF_DIR}/wp-users/<dominio>.json (solo root), copia per il sito in ${ROOT}/.mcdx-utenti/ (di root, sola lettura).
+WPU_DIR="${CONF_DIR}/wp-users"
+wpusers_master() { echo "${WPU_DIR}/${D}.json"; }
+wpusers_plugin() { echo "${PUBLIC}/wp-content/mu-plugins/mcdx-users.php"; }
+wpusers_is_on() { [[ -f "$(wpusers_plugin)" ]]; }
+
+wpusers_perms() {  # rimette la copia del sito uguale a quella di riferimento (anche dopo fix_perms, cloni, ripristini)
+  local m; m="$(wpusers_master)"
+  [[ -f "$m" ]] || return 0
+  local d="${ROOT}/.mcdx-utenti"
+  [[ -L "$d" ]] && rm -f "$d"
+  [[ -d "$d" && "$(stat -c %u "$d")" != 0 ]] && rm -rf "$d"    # non creata da mcdx: via
+  mkdir -p "$d"; chown "root:${SITE_USER}" "$d"; chmod 750 "$d"
+  install -o root -g "$SITE_USER" -m 640 "$m" "${d}/approvati.json.tmp"
+  mv -f "${d}/approvati.json.tmp" "${d}/approvati.json"
+}
+
+# $1 = full (tutti gli utenti di adesso) | ID… (solo questi, aggiunti o aggiornati) ; -ID toglie
+wpusers_write() {
+  local modo="$1"; shift || true
+  mkdir -p "$WPU_DIR"; chmod 700 "$WPU_DIR"
+  local snap clienti=0
+  wp_run plugin is-active woocommerce >/dev/null 2>&1 && clienti=1
+  snap="$(wp_run eval 'echo "<<MCDX>>" . wp_json_encode(mcdx_users_snapshot());' --skip-themes 2>/dev/null | sed -n 's/^.*<<MCDX>>//p' | tail -1)"
+  [[ "$snap" == \{* || "$snap" == "[]" ]] || die "Utenti di ${D}: lettura non riuscita (WordPress risponde? mcdx wp ${D} user list)"
+  local m; m="$(wpusers_master)"
+  SNAP="$snap" MODO="$modo" CLIENTI="$clienti" python3 - "$m" "$@" <<'PY'
+import json, os, sys, datetime
+m = sys.argv[1]; ids = sys.argv[2:]
+snap = json.loads(os.environ["SNAP"]) or {}
+try: cur = json.load(open(m))
+except Exception: cur = {"users": {}}
+if os.environ["MODO"] == "full":
+    users = snap
+else:
+    users = dict(cur.get("users") or {})
+    for i in ids:
+        if i.startswith("-"): users.pop(i[1:], None)
+        elif i in snap: users[i] = snap[i]
+out = {"format": 1, "updated": datetime.datetime.now().isoformat(timespec="seconds"),
+       "customers": os.environ["CLIENTI"] == "1", "users": users}
+t = m + ".tmp"
+with open(t, "w") as f: json.dump(out, f, ensure_ascii=False, indent=1)
+os.chmod(t, 0o600); os.replace(t, m)
+PY
+  wpusers_perms
+}
+
+wpusers_on() {  # sul sito caricato (WordPress); $1=full: elenco rifatto dagli utenti di adesso (sito nuovo)
+  [[ -f "${PUBLIC}/wp-config.php" ]] || die "${D} non è un WordPress."
+  ensure_wpcli >/dev/null
+  local f; f="$(wpusers_plugin)"
+  [[ -d "$(dirname "$f")" ]] || { mkdir -p "$(dirname "$f")"; chown "$(stat -c %U "${PUBLIC}/wp-config.php"):www-data" "$(dirname "$f")"; chmod 2750 "$(dirname "$f")"; }
+  plugin_src mcdx-users > "${f}.tmp"
+  chown "$(stat -c %U "${PUBLIC}/wp-config.php"):www-data" "${f}.tmp"; chmod 640 "${f}.tmp"
+  # prima l'elenco (dal plugin, letto da WP-CLI), poi il plugin attivo: nessuno resta chiuso fuori
+  mv -f "${f}.tmp" "$f"
+  if [[ "${1:-}" != full && -f "$(wpusers_master)" ]]; then wpusers_write ""; else wpusers_write full; fi
+  is_locked && setfacl -m "u:${SITE_USER}:r" "$f" 2>/dev/null || true
+  wpusers_timer
+  log "${D}: utenti bloccati (si gestiscono solo con mcdx wp-users o dal pannello)"
+}
+
+wpusers_off() {
+  rm -f "$(wpusers_plugin)" "$(wpusers_master)"
+  rm -rf "${ROOT}/.mcdx-utenti"
+  log "${D}: utenti di nuovo modificabili da WordPress"
+}
+
+wpusers_timer() {
+  [[ -f /etc/systemd/system/mcdx-wp-users.timer ]] && return 0
+  cat > /etc/systemd/system/mcdx-wp-users.service <<'UNIT'
+[Unit]
+Description=Controlla gli utenti di WordPress bloccati (mcdx wp-users check)
+
+[Service]
+Type=oneshot
+Nice=10
+ExecStart=/usr/local/sbin/mcdx wp-users check --all --notify
+UNIT
+  cat > /etc/systemd/system/mcdx-wp-users.timer <<'UNIT'
+[Unit]
+Description=Controllo orario degli utenti di WordPress
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=300
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+UNIT
+  systemctl daemon-reload; systemctl enable --now mcdx-wp-users.timer >/dev/null 2>&1 || true
+}
+
+# utenti del sito con lo stato (JSON per il pannello): $1 = 1 per includere i clienti del negozio
+wpusers_json() {
+  wp_run eval '
+global $wpdb;
+$k = $wpdb->get_blog_prefix() . "capabilities";
+$cli = "a:1:{s:8:\"customer\";b:1;}";
+$ids = $wpdb->get_col($wpdb->prepare("SELECT user_id FROM $wpdb->usermeta WHERE meta_key = %s AND meta_value <> %s", $k, $cli));
+$n = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM $wpdb->usermeta WHERE meta_key = %s AND meta_value = %s", $k, $cli));
+$on = function_exists("mcdx_users_problem");
+$l = $on ? mcdx_users_list() : null;
+if ($l) $ids = array_unique(array_merge($ids, array_keys($l["users"])));
+$out = [];
+foreach ($ids as $id) {
+  $u = get_userdata($id);
+  if (!$u) { $out[] = ["id" => (int) $id, "missing" => true, "problem" => "approvato ma non più nel database"]; continue; }
+  $out[] = ["id" => $u->ID, "login" => $u->user_login, "email" => $u->user_email, "name" => $u->display_name,
+    "roles" => array_values($u->roles), "approved" => $l ? isset($l["users"][(string) $u->ID]) : null,
+    "problem" => $on ? (mcdx_users_problem($u) ?: null) : null];
+}
+echo "<<MCDX>>" . wp_json_encode(["locked" => $on, "customers" => $n, "users" => $out]);' --skip-themes 2>/dev/null | sed -n 's/^.*<<MCDX>>//p' | tail -1
+}
+
+wpusers_find() {  # $1 email → ID (vuoto se non c'è)
+  wp_run user get "$1" --field=ID 2>/dev/null | grep -E '^[0-9]+$' | head -1 || true
+}
+
+cmd_wp_users() {
+  local uso="Uso: mcdx wp-users <dominio> [list] | lock on|off|status | add <email> --role R [--name \"Nome\"] [--no-access] | role <email> <ruolo> | remove <email> [--reassign <email>] | approve [--yes] | check
+       mcdx wp-users check --all [--notify]"
+  [[ $# -ge 1 ]] || die "$uso"
+  if [[ "$1" == check && "${2:-}" == --all ]]; then
+    local notify=0 f s rc=0; [[ "${3:-}" == --notify ]] && notify=1
+    for f in "$SITES_DIR"/*.conf; do
+      [[ -e "$f" ]] || continue
+      s="$(basename "$f" .conf)"
+      ( load_site "$s" >/dev/null 2>&1 || exit 0
+        [[ "$STATUS" == active ]] && wpusers_is_on || exit 0
+        wpusers_check "$notify" ) || rc=3
+    done
+    return $rc
+  fi
+  load_site "$1"; shift
+  [[ -f "${PUBLIC}/wp-config.php" ]] || die "${D} non è un WordPress."
+  ensure_wpcli >/dev/null
+  local op="${1:-list}"; shift || true
+  case "$op" in
+    list|"")
+      local j; j="$(wpusers_json)"
+      [[ -n "$j" ]] || die "Utenti di ${D}: lettura non riuscita."
+      if [[ "$MCDX_JSON" == 1 ]]; then
+        printf '{"format":1,"domain":%s,%s\n' "$(json_str "$D")" "${j#\{}"; return 0
+      fi
+      J="$j" python3 -c '
+import json, os
+j = json.loads(os.environ["J"])
+print("  utenti bloccati: " + ("sì" if j["locked"] else "no (mcdx wp-users <dominio> lock on)"))
+for u in j["users"]:
+    if u.get("missing"): print("  [!] ID %d: %s" % (u["id"], u["problem"])); continue
+    s = "[!] " + u["problem"] if u.get("problem") else ""
+    print("  %-34s %-22s %s" % (u["email"], ",".join(u["roles"]) or "(nessun ruolo)", s))
+if j["customers"]: print("  + %d clienti del negozio" % j["customers"])'
+      ;;
+    lock)
+      case "${1:-status}" in
+        on)  wpusers_on ;;
+        off) wpusers_off ;;
+        status) if wpusers_is_on; then echo "${D}: utenti bloccati"; else echo "${D}: utenti non bloccati"; fi ;;
+        *) die "$uso" ;;
+      esac ;;
+    approve)
+      wpusers_is_on || die "Prima: mcdx wp-users ${D} lock on"
+      if [[ "${1:-}" != --yes ]]; then
+        echo "Utenti attuali di ${D}: diventano tutti approvati." >&2
+        ( MCDX_JSON=0; cmd_wp_users "$D" list ) || true
+        local r; read -r -p "Confermi? [s/N] " r; [[ "$r" == [sSyY]* ]] || die "Annullato."
+      fi
+      wpusers_write full; log "${D}: elenco degli utenti approvati aggiornato" ;;
+    add)
+      local email="${1:-}" role="" name="" access=1; shift || true
+      while [[ $# -gt 0 ]]; do
+        case "$1" in
+          --role) role="${2:-}"; shift ;;
+          --name) name="${2:-}"; shift ;;
+          --no-access) access=0 ;;
+          *) die "$uso" ;;
+        esac; shift
+      done
+      email="${email,,}"
+      [[ "$email" =~ ^[^@[:space:],]+@[a-z0-9-]+(\.[a-z0-9-]+)+$ ]] || die "Indirizzo email non valido: ${email}"
+      [[ -n "$role" ]] || die "Indica il ruolo: --role editor (administrator, editor, author, contributor, shop_manager…)"
+      wp_run role exists "$role" >/dev/null 2>&1 || die "Ruolo '${role}' inesistente in ${D}."
+      [[ -z "$(wpusers_find "$email")" ]] || die "${email} è già un utente di ${D} (per cambiare ruolo: mcdx wp-users ${D} role ${email} ${role})"
+      local base login n=1; base="$(sed 's/@.*//; s/[^a-z0-9._-]//g' <<<"$email")"; [[ -n "$base" ]] || base=utente
+      login="$base"; while wp_run user get "$login" --field=ID >/dev/null 2>&1; do n=$((n+1)); login="${base}${n}"; done
+      local mail_opt=(); [[ "${AUTHELIA:-0}" == 1 ]] || mail_opt=(--send-email)   # senza Authelia: email di WordPress per la password
+      [[ -n "$name" ]] && mail_opt+=(--display_name="$name")
+      local id; id="$(wp_run user create "$login" "$email" --role="$role" --porcelain "${mail_opt[@]}" 2>/dev/null | grep -E '^[0-9]+$' | tail -1 || true)"
+      [[ -n "$id" ]] || die "Creazione dell'utente non riuscita."
+      wpusers_is_on && wpusers_write "" "$id"
+      log "${D}: ${email} aggiunto come ${role}"
+      if [[ "${AUTHELIA:-0}" == 1 && $access == 1 ]]; then
+        ( cmd_access_user "$email" add "$D" ) || warn "Accesso Authelia non dato: mcdx access user ${email} add ${D}"
+      elif [[ "${AUTHELIA:-0}" != 1 ]]; then
+        echo "  WordPress ha mandato a ${email} il link per scegliere la password." >&2
+      fi ;;
+    role)
+      local email="${1,,}" role="${2:-}"
+      [[ -n "$email" && -n "$role" ]] || die "$uso"
+      wp_run role exists "$role" >/dev/null 2>&1 || die "Ruolo '${role}' inesistente in ${D}."
+      local id; id="$(wpusers_find "$email")"; [[ -n "$id" ]] || die "${email} non è un utente di ${D}."
+      wp_run user set-role "$id" "$role" --quiet || die "Cambio di ruolo non riuscito."
+      wpusers_is_on && wpusers_write "" "$id"
+      log "${D}: ${email} ora è ${role}" ;;
+    remove)
+      local email="${1,,}" to=""; shift || true
+      [[ "${1:-}" == --reassign ]] && to="${2:-}"
+      [[ -n "$email" ]] || die "$uso"
+      local id; id="$(wpusers_find "$email")"; [[ -n "$id" ]] || die "${email} non è un utente di ${D}."
+      local dest=""
+      if [[ -n "$to" ]]; then dest="$(wpusers_find "${to,,}")"; [[ -n "$dest" ]] || die "${to} non è un utente di ${D}."
+      else dest="$(wp_run user list --role=administrator --field=ID 2>/dev/null | grep -vx "$id" | head -1 || true)"; fi
+      [[ -n "$dest" && "$dest" != "$id" ]] || die "Serve un altro utente a cui passare i contenuti: --reassign <email>"
+      wp_run user delete "$id" --reassign="$dest" --yes --quiet || die "Eliminazione non riuscita."
+      wpusers_is_on && wpusers_write "" "-${id}"
+      log "${D}: ${email} eliminato (contenuti passati all'utente ${dest})"
+      if [[ "${AUTHELIA:-0}" == 1 && ",${AUTHELIA_USERS}," == *",${email},"* ]]; then
+        ( cmd_access_user "$email" remove "$D" ) || true
+      fi ;;
+    check)
+      wpusers_is_on || die "${D}: utenti non bloccati (mcdx wp-users ${D} lock on)"
+      wpusers_check 0 ;;
+    *) die "$uso" ;;
+  esac
+}
+
+wpusers_check() {  # sul sito caricato; $1=1 manda l'avviso (una volta per ogni situazione nuova); 3 se ci sono problemi
+  local j p
+  j="$(wpusers_json)"; [[ -n "$j" ]] || { warn "${D}: utenti non leggibili"; return 0; }
+  p="$(J="$j" python3 -c '
+import json, os
+for u in json.loads(os.environ["J"])["users"]:
+    if u.get("problem"): print("%s (ID %d, %s): %s" % (u.get("login", "?"), u["id"], u.get("email", "?"), u["problem"]))')"
+  local stato="${WPU_DIR}/${D}.avviso"
+  if [[ -z "$p" ]]; then echo "${D}: utenti a posto" >&2; rm -f "$stato"; return 0; fi
+  warn "${D}: utenti fuori elenco o modificati"; sed 's/^/    /' <<<"$p" >&2
+  if [[ "$1" == 1 ]]; then
+    local h; h="$(sha256sum <<<"$p" | cut -c1-16)"
+    if [[ "$(cat "$stato" 2>/dev/null)" != "$h" && -n "${EMAIL:-}" ]]; then
+      printf 'Sul sito %s ci sono utenti di WordPress non approvati o modificati fuori da MCDX:\n\n%s\n\nNon possono entrare. Se sono sconosciuti, il database potrebbe essere stato manomesso: controlla e poi\n  mcdx wp-users %s remove <email>\n(oppure, se le modifiche sono tue: mcdx wp-users %s approve)\n' "$D" "$p" "$D" "$D" \
+        | authelia_mail "$EMAIL" "[mcdx] ${D}: utenti di WordPress da controllare" && echo "$h" > "$stato"
+    fi
+  fi
+  return 3
 }
 
 cmd_wp_update() {
@@ -9386,6 +9643,7 @@ cmd_clone() {
   # ---- file
   log "Copia dei file"
   rsync -a --delete --exclude /tmp/ --exclude /public/wp-content/cache/ "$S_FILES" "${ROOT}/"
+  if [[ -f "${WPU_DIR}/${S_D}.json" ]]; then mkdir -p "$WPU_DIR"; cp -a "${WPU_DIR}/${S_D}.json" "$(wpusers_master)"; fi   # stessi utenti approvati
   fix_perms
   # percorsi assoluti nei file di configurazione più comuni
   local f
@@ -16072,6 +16330,7 @@ case "$cmd" in
   bleemeo) cmd_bleemeo "$@" ;;
   profile) cmd_profile "$@" ;;
   wp-lock) cmd_wp_lock "$@" ;;
+  wp-users|wp-utenti) cmd_wp_users "$@" ;;
   wp-update) cmd_wp_update "$@" ;;
   refresh) cmd_refresh "$@" ;;
   wp-autoupdate) cmd_wp_autoupdate "$@" ;;
@@ -16107,6 +16366,7 @@ json_legge() {
     stats) [[ $# -ge 2 && "${3:-}" != on && "${3:-}" != off ]] ;;
     privacy-check) return 0 ;;
     ssl) [[ "${2:-}" == status ]] ;;
+    wp-users|wp-utenti) [[ "${3:-list}" == list ]] ;;
     redirect) [[ "${2:-}" == domains || ( $# -ge 2 && "${3:-list}" == list && "${2:-}" != domain && "${2:-}" != sync ) ]] ;;
     snap) [[ "${2:-}" == list || ( "${2:-}" == auto && "${3:-}" != --due && "${4:-status}" == status ) ]] ;;
     backup) [[ "${2:-}" == list || "${2:-}" == status ]] ;;
